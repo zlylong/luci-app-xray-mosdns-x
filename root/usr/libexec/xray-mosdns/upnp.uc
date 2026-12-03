@@ -15,9 +15,8 @@
 //   upnp_ports   device . protocol . port: what is sent from a mapped port
 //                (BT over UDP, DHT, UDP trackers) goes out directly
 //   upnp_hosts   devices with one port mapped for TCP and UDP, as BT clients
-//                do: outgoing TCP peers have a random source port, so their
-//                connections to uncommon ports are told by the device
-// The rules using them are in nft.uc.
+//                do: their TCP connections to peers leave from any port
+// The rules using them are in nft.uc, which learn the peers.
 //
 // A mapping must not outlive its lease: each element carries the time it has
 // left, at most HOLD seconds, and is renewed here while the mapping is

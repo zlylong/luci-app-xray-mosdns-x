@@ -79,13 +79,18 @@ return view.extend({
 		o.placeholder = '30';
 
 		o = s.taboption('ports', form.Flag, 'upnp_direct', _('UPnP 映射直连'),
-			_('BT / PT 软件一般会向路由器申请 UPnP 端口映射，从映射端口发出的流量直连，加密的连接也有效；映射到期或撤销后自动取消。需要路由器开着 UPnP 服务，只对 IPv4 有效。'));
+			_('BT / PT 软件一般会向路由器申请 UPnP 端口映射，据此自动认出它们的连接并直连，加密的也有效；映射到期或撤销后自动取消。需要路由器开着 UPnP 服务，只对 IPv4 有效。'));
 		o.default = '0';
 
-		o = s.taboption('ports', form.Flag, 'upnp_direct_tcp', _('BT 主动发起的 TCP 连接也直连'),
-			_('这类连接不从映射端口发出，只能按设备推测：申请了 BT 式映射的设备，到非常用端口的 TCP 连接都直连。同一台设备上使用高位端口的其他程序（例如游戏）可能被误判。'));
-		o.default = '0';
+		o = s.taboption('ports', form.Value, 'upnp_tcp_ports', _('额外直连的端口'),
+			_('一般留空。只在下载软件关闭了 uTP 时需要：它主动发起的 TCP 连接认不出来，只能按目标端口判断，例如 10000-65535。同一台设备上连到这些端口的其他程序（例如游戏）也会直连。'));
 		o.depends('upnp_direct', '1');
+		o.validate = function(sid, v) {
+			return (v || '').split(/[ ,]+/).every(function(p) {
+				var m = p.match(/^(\d{1,5})(?:-(\d{1,5}))?$/);
+				return !p || (m && +m[1] >= 1 && +m[1] <= +(m[2] || m[1]) && +(m[2] || m[1]) <= 65535);
+			}) || _('需要是 1–65535 的端口或范围，例如 6881-6999,10000-65535');
+		};
 
 		o = s.taboption('ports', form.Value, 'xray_bin', _('Xray 程序路径'));
 		o.default = '/usr/bin/xray';

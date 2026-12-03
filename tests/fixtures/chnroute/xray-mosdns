@@ -1,6 +1,7 @@
 config global 'global'
 	option enabled '1'
 	option main_target 'hk1'
+	option upnp_direct '1'
 	option rule_mode 'chnroute'
 	list bypass_ips '203.0.113.0/24'
 	list bypass_ips 'not-an-ip'

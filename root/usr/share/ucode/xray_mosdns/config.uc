@@ -17,11 +17,10 @@ const CFG = 'xray-mosdns';
 // look like nothing at all, so for those there is "highport": every port
 // from 1024 up that no common service uses. The names are also in
 // routing.js, with their labels.
-export const HIGHPORT = '1024-1934,1936-2051,2054-2081,2084-2085,2088-2094,2097-3388,3390-3477,3482-5059,' +
-	'5062-5221,5224-5227,5231-5348,5350-7999,9000-9417,9419-19301,19310-65535';
 const APPS = {
 	bittorrent: [ { protocol: [ 'bittorrent' ] } ],
-	highport: [ { port: HIGHPORT } ],
+	highport: [ { port: '1024-1934,1936-2051,2054-2081,2084-2085,2088-2094,2097-3388,3390-3477,3482-5059,' +
+	                    '5062-5221,5224-5227,5231-5348,5350-7999,9000-9417,9419-19301,19310-65535' } ],
 	quic: [ { protocol: [ 'quic' ] } ],
 	call: [ { port: '3478-3481,5060-5061,5349,19302-19309' } ],
 	ssh: [ { network: 'tcp', port: '22' } ],
@@ -37,6 +36,28 @@ function sections(all, stype) {
 		if (all[name]['.type'] == stype)
 			push(out, all[name]);
 	return sort(out, (a, b) => a['.index'] - b['.index']);
+}
+
+// "6881-6999,10000" -> the same as a sorted list without overlaps, as an
+// nft set wants it
+function port_ranges(v, what) {
+	let all = [], out = [];
+	for (let item in split(v, /[ \t,]+/)) {
+		const m = match(item, /^([0-9]{1,5})(-([0-9]{1,5}))?$/);
+		const a = +m?.[1], b = +(m?.[3] ?? m?.[1]);
+		if (m && a >= 1 && a <= b && b <= 65535)
+			push(all, [ a, b ]);
+		else if (length(item))
+			note(`${what}: ignoring invalid port range '${item}'`);
+	}
+	for (let r in sort(all, (x, y) => x[0] - y[0])) {
+		const last = out[length(out) - 1];
+		if (last && r[0] <= last[1] + 1)
+			last[1] = max(last[1], r[1]);
+		else
+			push(out, r);
+	}
+	return map(out, r => (r[0] == r[1]) ? `${r[0]}` : `${r[0]}-${r[1]}`);
 }
 
 function ip_list(v, what) {
@@ -89,8 +110,8 @@ export function load(confdir) {
 			self_mark,
 			// BT and the like, told by their UPnP port mappings, go out directly
 			upnp_direct: bool(g.upnp_direct),
-			// ... and so does their devices' TCP to uncommon ports (a guess)
-			upnp_direct_tcp: bool(g.upnp_direct) && bool(g.upnp_direct_tcp),
+			// ... and so does their devices' TCP to these ports (a guess)
+			upnp_tcp_ports: port_ranges(str(g.upnp_tcp_ports, ''), 'upnp_tcp_ports'),
 			route_table,
 			log_level: str(g.log_level, 'warning'),
 			// days the plugin's own logs keep (logs.uc)

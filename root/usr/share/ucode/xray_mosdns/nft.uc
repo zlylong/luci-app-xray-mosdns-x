@@ -8,7 +8,8 @@
 //
 // Sets: bypass4/6 (never proxied), ipg4_N/ipg6_N (IP rules, in rule order),
 // direct4_dns/proxy4_dns and their v6 twins (filled by mosdns), upnp_ports /
-// upnp_hosts (filled by upnp.uc from the router's UPnP port mappings).
+// upnp_hosts (filled by upnp.uc from the router's UPnP port mappings),
+// upnp_peers (filled by the rules here: whom a mapped port talks to).
 //
 // Flows for an address that is in the proxy set only (resolved for a proxied
 // name and for nothing else) go to an Xray inbound of their own when the
@@ -22,7 +23,6 @@
 //   4. a new flow is classified once, by destination address
 'use strict';
 
-import { HIGHPORT } from 'xray_mosdns.config';
 import { ipver, note } from 'xray_mosdns.util';
 
 export const TABLE = 'xray-mosdns';
@@ -209,6 +209,7 @@ export function build(cfg, plan, env) {
 	if (g.upnp_direct) {
 		push(out, `add set ${T} upnp_ports { type ipv4_addr . inet_proto . inet_service; flags timeout; }`);
 		push(out, `add set ${T} upnp_hosts { type ipv4_addr; flags timeout; }`);
+		push(out, `add set ${T} upnp_peers { type ipv4_addr . ipv4_addr . inet_service; size 65536; flags dynamic,timeout; timeout 2h; }`);
 	}
 
 	// ------------------------------------------------------------ rules
@@ -227,8 +228,18 @@ export function build(cfg, plan, env) {
 			push(r, 'meta nfproto ipv6 return');
 		// sent from a port the device had mapped: ahead of the rules, which
 		// go by destination and cannot tell a BT peer or tracker
-		if (upnp)
+		//
+		// BT clients connect to peers over TCP as well, from any port. They
+		// try UDP from the mapped port first, then TCP to the same address
+		// and port: those are learned, and count while the device has its
+		// mapping. Learning is a rule of its own, since a full set ends the
+		// rule it is in.
+		if (upnp) {
+			const peer = 'ip saddr . ip daddr . th dport';
+			push(r, `ip saddr . meta l4proto . th sport @upnp_ports update @upnp_peers { ${peer} }`);
 			push(r, 'ip saddr . meta l4proto . th sport @upnp_ports return comment "from a UPnP mapped port"');
+			push(r, `meta l4proto tcp ip saddr @upnp_hosts ${peer} @upnp_peers update @upnp_peers { ${peer} } return comment "TCP to a peer of a mapped port"`);
+		}
 		if (!g.kernel_split) {
 			push(r, proxy);
 			return r;
@@ -259,8 +270,8 @@ export function build(cfg, plan, env) {
 				push(r, `ip6 daddr @ipg6_${i} ${verdict}`);
 		}
 		// only a guess, so it is left to what no rule above claimed
-		if (upnp && g.upnp_direct_tcp && plan.default_class != 'direct')
-			push(r, `ip saddr @upnp_hosts tcp dport { ${replace(HIGHPORT, /,/g, ', ')} } return comment "BT peers of a device with a UPnP mapping"`);
+		if (upnp && length(g.upnp_tcp_ports) && plan.default_class != 'direct')
+			push(r, `ip saddr @upnp_hosts tcp dport { ${join(', ', g.upnp_tcp_ports)} } return comment "device with a UPnP mapping, ports given by hand"`);
 		push(r, (plan.default_class == 'direct') ? 'return' : proxy);
 		return r;
 	}

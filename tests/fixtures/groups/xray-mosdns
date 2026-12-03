@@ -7,7 +7,7 @@ config global 'global'
 	option probe_interval '30s'
 	option proxy_router 'tcp'
 	option upnp_direct '1'
-	option upnp_direct_tcp '1'
+	option upnp_tcp_ports '20000-30000, 6881,25000-40000 99999 9-8 40001'
 
 config dns 'dns'
 	option fallback '0'

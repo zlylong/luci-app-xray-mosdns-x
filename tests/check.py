@@ -303,17 +303,23 @@ check({"type": "field", "domain": ["geosite:netflix"], "outboundTag": "a.node"} 
 check({"type": "field", "ip": ["192.0.2.0/24"], "outboundTag": "b.node"} in x["routing"]["rules"], "groups: plain node target")
 check(x["routing"]["rules"][-1] == {"type": "field", "network": "tcp,udp", "balancerTag": "hk.group"}, "groups: main target is a group")
 check(chain(n, "dns_redirect") == ['iifname { "br-lan" } meta l4proto { tcp, udp } th dport 53 counter redirect to :5335'] and "flush chain inet xray-mosdns dns_redirect" in n, "watchdog off: the redirect rule is static in nft.rules")
-# UPnP mappings (with the TCP guess here, without in "nosniff" and "named", off in "chnroute")
+# UPnP mappings (on, with ports by hand here; on in "chnroute" and "named"; off in "gfw")
 pc = chain(n, "prerouting")
-UP = 'ip saddr . meta l4proto . th sport @upnp_ports return comment "from a UPnP mapped port"'
-UH = [i for i, r in enumerate(pc) if r.startswith("ip saddr @upnp_hosts tcp dport { 1024-1934, ") and " return comment " in r]
-check(pc.index("ct state != new return") < pc.index("ip daddr @bypass4 return") < pc.index(UP) < pc.index("ip daddr @direct4_dns return")
-      and UH == [len(pc) - 2] and pc[-1] == "goto do_tproxy", f"upnp: mapped ports ahead of the rules, the device's other TCP just before a proxy default {UH} {len(pc)}")
+PEER = "ip saddr . ip daddr . th dport"
+UP = [f"ip saddr . meta l4proto . th sport @upnp_ports update @upnp_peers {{ {PEER} }}",
+      'ip saddr . meta l4proto . th sport @upnp_ports return comment "from a UPnP mapped port"',
+      f'meta l4proto tcp ip saddr @upnp_hosts {PEER} @upnp_peers update @upnp_peers {{ {PEER} }} return comment "TCP to a peer of a mapped port"']
+i = pc.index(UP[0])
+check(pc.index("ct state != new return") < pc.index("ip daddr @bypass4 return") < i < pc.index("ip daddr @direct4_dns return") and pc[i:i + 3] == UP,
+      f"upnp: peers learned, then mapped ports and TCP to their peers, ahead of the rules {pc[i:i + 3]}")
+check(pc[-2].startswith("ip saddr @upnp_hosts tcp dport { 6881, 20000-40001 } return comment ") and pc[-1] == "goto do_tproxy",
+      f"upnp: the ports given by hand (sorted, merged, junk left out) just before a proxy default {pc[-2]}")
 check("upnp" not in " ".join(chain(n, "output")), "upnp: not for the router's own traffic")
-check("flush set inet xray-mosdns upnp" not in n and n.count("add set inet xray-mosdns upnp_") == 2, "upnp: sets declared, not flushed by a reload")
-nn, ns, nc = load("named")[2], load("nosniff")[2], load("chnroute")[2]
-check(all(UP in chain(r, "prerouting") and "@upnp_hosts" not in r for r in (nn, ns)), "upnp: without the second switch only the mapped ports")
-check("upnp" not in nc, "upnp: off leaves nothing in the rules")
+check("flush set inet xray-mosdns upnp" not in n and n.count("add set inet xray-mosdns upnp_") == 3, "upnp: sets declared, not flushed by a reload")
+for c in ("chnroute", "named"):
+    uc = chain(load(c)[2], "prerouting")
+    check([r for r in uc if "upnp" in r] == UP, f"upnp ({c}): no ports by hand, nothing guessed")
+check("upnp" not in load("gfw")[2], "upnp: off leaves nothing in the rules, whatever the ports say")
 # router's own traffic (proxy_router = tcp, watchdog off in this fixture)
 oc = chain(n, "output")
 check(oc[0] == 'meta mark 0xff return comment "sent by Xray or mosdns"' and oc[1] == "meta l4proto != tcp return", "router: own packets of Xray/mosdns are skipped first, then only TCP is considered")
@@ -734,7 +740,7 @@ def runtime_env(case):
 rt = runtime_env("chnroute")
 check(rt == {"XRAY_BIN": "/usr/bin/xray", "MOSDNS_BIN": "/usr/bin/mosdns", "GEO_DIR": "/usr/share/v2ray",
              "TPROXY_PORT": "12345", "API_PORT": "10085", "SOCKS_PORT": "1070", "DNS_PORT": "5335", "STATS_PORT": "5336", "LOG_DAYS": "30", "QUERY_LOG_MAX": "4194304", "DNS_REDIRECT": "1",
-             "DNS_WATCH": "manage", "FWMARK": "0x1", "ROUTE_TABLE": "100", "IPV6": "0", "KERNEL_SPLIT": "1", "UPNP_DIRECT": "0",
+             "DNS_WATCH": "manage", "FWMARK": "0x1", "ROUTE_TABLE": "100", "IPV6": "0", "KERNEL_SPLIT": "1", "UPNP_DIRECT": "1",
              "DEFAULT_ACTION": "proxy", "PROBE_INTERVAL": "1m", "PROBE_BACKUP": "0", "PROBE_PORT": "",
              "PROBE_URL": "https://www.gstatic.com/generate_204", "PROBE_URL_BACKUP": "", "MAIN_TARGET": "hk1", "ECS_IFACES": ""},
       f"runtime.env (chnroute): {rt}")

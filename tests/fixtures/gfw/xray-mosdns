@@ -1,6 +1,7 @@
 config global 'global'
 	option enabled '1'
 	option main_target 'hk1'
+	option upnp_tcp_ports '10000-65535'
 	option rule_mode 'gfw'
 	option ipv6_enabled '1'
 	list lan_devices 'br-lan'
