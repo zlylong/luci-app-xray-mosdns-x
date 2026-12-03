@@ -234,7 +234,7 @@ status_fw() {
 	if nft list table $TABLE >/dev/null 2>&1; then
 		echo "nft: loaded"
 		gated && echo "proxy: out of the path (Xray not listening)" || echo "proxy: in the path"
-		sets=$(nft list table $TABLE 2>/dev/null | sed -nE 's/^[[:space:]]*set (bypass[46]|proxy[46]_dns|direct[46]_dns|ipg[46]_[0-9]+) \{.*/\1/p')
+		sets=$(nft list table $TABLE 2>/dev/null | sed -nE 's/^[[:space:]]*set (bypass[46]|proxy[46]_dns|direct[46]_dns|ipg[46]_[0-9]+|upnp_(ports|hosts)) \{.*/\1/p')
 		for s in $sets; do
 			echo "set $s: $(set_size "$s")"
 		done

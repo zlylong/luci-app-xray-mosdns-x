@@ -7,7 +7,8 @@
 // reloads; they are flushed separately when the DNS rules change.
 //
 // Sets: bypass4/6 (never proxied), ipg4_N/ipg6_N (IP rules, in rule order),
-// direct4_dns/proxy4_dns and their v6 twins (filled by mosdns).
+// direct4_dns/proxy4_dns and their v6 twins (filled by mosdns), upnp_ports /
+// upnp_hosts (filled by upnp.uc from the router's UPnP port mappings).
 //
 // Flows for an address that is in the proxy set only (resolved for a proxied
 // name and for nothing else) go to an Xray inbound of their own when the
@@ -21,6 +22,7 @@
 //   4. a new flow is classified once, by destination address
 'use strict';
 
+import { HIGHPORT } from 'xray_mosdns.config';
 import { ipver, note } from 'xray_mosdns.util';
 
 export const TABLE = 'xray-mosdns';
@@ -204,13 +206,18 @@ export function build(cfg, plan, env) {
 		const t = (index(name, '6') >= 0) ? 'ipv6_addr' : 'ipv4_addr';
 		push(out, `add set ${T} ${name} { type ${t}; flags timeout; timeout ${DNS_TIMEOUT}; }`);
 	}
+	if (g.upnp_direct) {
+		push(out, `add set ${T} upnp_ports { type ipv4_addr . inet_proto . inet_service; flags timeout; }`);
+		push(out, `add set ${T} upnp_hosts { type ipv4_addr; flags timeout; }`);
+	}
 
 	// ------------------------------------------------------------ rules
 	// The decision for a new flow, by destination address. Used for traffic
 	// entering from the LAN and, with a different "proxy" verdict, for the
 	// router's own connections.
 	// `named`: the verdict for an address in the proxy set only
-	function classify(proxy, named) {
+	// `upnp`: what port mappings send out directly (LAN traffic only)
+	function classify(proxy, named, upnp) {
 		let r = [
 			'fib daddr type != unicast return',
 			'ip daddr @bypass4 return',
@@ -218,6 +225,10 @@ export function build(cfg, plan, env) {
 		];
 		if (!g.ipv6)
 			push(r, 'meta nfproto ipv6 return');
+		// sent from a port the device had mapped: ahead of the rules, which
+		// go by destination and cannot tell a BT peer or tracker
+		if (upnp)
+			push(r, 'ip saddr . meta l4proto . th sport @upnp_ports return comment "from a UPnP mapped port"');
 		if (!g.kernel_split) {
 			push(r, proxy);
 			return r;
@@ -247,6 +258,9 @@ export function build(cfg, plan, env) {
 			if (g.ipv6 && length(groups[i].v6))
 				push(r, `ip6 daddr @ipg6_${i} ${verdict}`);
 		}
+		// only a guess, so it is left to what no rule above claimed
+		if (upnp && g.upnp_direct_tcp && plan.default_class != 'direct')
+			push(r, `ip saddr @upnp_hosts tcp dport { ${replace(HIGHPORT, /,/g, ', ')} } return comment "BT peers of a device with a UPnP mapping"`);
 		push(r, (plan.default_class == 'direct') ? 'return' : proxy);
 		return r;
 	}
@@ -276,7 +290,7 @@ export function build(cfg, plan, env) {
 		push(pre, `ct mark & ${dbit} == ${dbit} goto do_tproxy_dns`);
 	push(pre, `ct mark & ${mark} == ${mark} goto do_tproxy`);
 	push(pre, 'ct state != new return');
-	push(pre, ...classify('goto do_tproxy', dns_in ? 'goto do_tproxy_dns' : 'goto do_tproxy'));
+	push(pre, ...classify('goto do_tproxy', dns_in ? 'goto do_tproxy_dns' : 'goto do_tproxy', g.upnp_direct));
 
 	let tp = [
 		`ct mark set ct mark | ${mark}`,

@@ -144,6 +144,25 @@ grep 'xray-mosdns-geo-auto' "$CR/etc/crontabs/root" > "$OUT/cron-junk.txt"
 eval "$(grep '^jstr()' "$LX/update.sh")"
 jstr "$(printf 'quote " backslash \\ tab \t newline \n end')" > "$OUT/jstr.json"
 
+# upnp.uc on a lease file as miniupnpd 2.3.9 writes it: BT (both protocols,
+# any description), a TCP-only service without an end, one that is nearly
+# over, one that is, a second mapping of the same port, junk
+cat > "$OUT/upnp.leases" <<'EOF'
+TCP:51413:192.168.1.20:51413:1796317263:qBittorrent/5.0
+UDP:51413:192.168.1.20:51413:1796317263:a:b c
+TCP:32400:192.168.1.30:32400:0:plex
+UDP:6000:192.168.1.40:6000:1796313708:short
+TCP:6000:192.168.1.40:6000:1796313800:longer
+UDP:7000:192.168.1.50:7000:1796313700:over
+TCP:7000:192.168.1.50:7000:1796317263:udp is over
+TCP:51414:192.168.1.20:51413:1796313750:same port again
+TCP:1:300.1.1.1:22:0:bad address
+TCP:1:192.168.1.9:0:0:bad port
+TCP:1:192.168.1.9:22
+EOF
+run upnp.txt       env NOW=1796313700 "$LX/upnp.uc" print "$OUT/upnp.leases"
+run upnp-none.txt  "$LX/upnp.uc" print /nonexistent
+
 # log.sh against a stand-in for logread and a mosdns log file; xray_bin is
 # /opt/bin/xray-core in the config above
 cat > "$OUT/syslog.txt" <<'EOF'
@@ -156,6 +175,7 @@ Sat Nov 21 13:00:05 2026 user.notice xray-mosdns: nft table rebuilt
 Sat Nov 21 13:00:06 2026 user.notice xray-mosdns-gen: ERROR: bad config
 Sat Nov 21 13:00:07 2026 daemon.err groups.uc[301]: watcher warning
 Sat Nov 21 13:00:08 2026 daemon.err dns-watchdog.sh[401]: watchdog warning
+Sat Nov 21 13:00:08 2026 daemon.err upnp.uc[402]: no UPnP mappings left
 Sat Nov 21 13:00:09 2026 daemon.info procd: Instance xray-mosdns::dnswatch s in a crash loop 6 crashes, 0 seconds since last crash
 Sat Nov  1 13:00:10 2026 daemon.info dnsmasq[501]: xray-mosdns: not ours
 Sat Nov 21 13:00:11 2026 daemon.info procd: Instance other::xray s in a crash loop 6 crashes, 0 seconds since last crash

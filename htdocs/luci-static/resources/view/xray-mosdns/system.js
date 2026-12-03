@@ -78,6 +78,15 @@ return view.extend({
 		o.datatype = 'range(1,365)';
 		o.placeholder = '30';
 
+		o = s.taboption('ports', form.Flag, 'upnp_direct', _('UPnP 映射直连'),
+			_('BT / PT 软件一般会向路由器申请 UPnP 端口映射，从映射端口发出的流量直连，加密的连接也有效；映射到期或撤销后自动取消。需要路由器开着 UPnP 服务，只对 IPv4 有效。'));
+		o.default = '0';
+
+		o = s.taboption('ports', form.Flag, 'upnp_direct_tcp', _('BT 主动发起的 TCP 连接也直连'),
+			_('这类连接不从映射端口发出，只能按设备推测：申请了 BT 式映射的设备，到非常用端口的 TCP 连接都直连。同一台设备上使用高位端口的其他程序（例如游戏）可能被误判。'));
+		o.default = '0';
+		o.depends('upnp_direct', '1');
+
 		o = s.taboption('ports', form.Value, 'xray_bin', _('Xray 程序路径'));
 		o.default = '/usr/bin/xray';
 

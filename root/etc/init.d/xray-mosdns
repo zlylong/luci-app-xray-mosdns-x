@@ -182,6 +182,7 @@ uci_values() {
 	MOSDNS_BIN=$(get_opt '@dns[0].mosdns_bin'); [ -n "$MOSDNS_BIN" ] || MOSDNS_BIN=/usr/bin/mosdns
 	GEO_DIR=$(get_opt '@global[0].geo_dir'); GEO_DIR=${GEO_DIR%/}; [ -n "$GEO_DIR" ] || GEO_DIR=/usr/share/v2ray
 	TPROXY_PORT=$(get_opt '@global[0].tproxy_port'); [ -n "$TPROXY_PORT" ] || TPROXY_PORT=12345
+	UPNP_DIRECT=0	# only ever from runtime.env: the rules have to know it too
 	DNS_WATCH=log-only
 	[ "$(get_opt '@dns[0].redirect')" != "0" ] && [ "$(get_opt '@dns[0].fallback')" != "0" ] && DNS_WATCH=manage
 }
@@ -323,6 +324,16 @@ declare_instances() {
 		procd_set_param command /usr/libexec/xray-mosdns/groups.uc watch
 		procd_set_param file "$OUT/groups.json" /usr/libexec/xray-mosdns/groups.uc
 		procd_set_param respawn 3600 5 5
+		procd_set_param stderr 1
+		procd_close_instance
+	fi
+
+	# UPnP port mappings -> kernel sets
+	if [ "$UPNP_DIRECT" = "1" ]; then
+		procd_open_instance upnp
+		procd_set_param command /usr/libexec/xray-mosdns/upnp.uc watch
+		procd_set_param file /usr/libexec/xray-mosdns/upnp.uc
+		procd_set_param respawn 3600 5 0
 		procd_set_param stderr 1
 		procd_close_instance
 	fi

@@ -15,6 +15,8 @@
 | global | proxy_router | 代理路由器自身的流量：0（默认）/ tcp / tcp,udp |
 | global | self_mark | Xray 和 mosdns 自身流量的标记，默认 0xff |
 | global | kernel_split | 内核分流（默认 1）；0 = 所有流量进 Xray 再分流 |
+| global | upnp_direct | UPnP 映射直连（默认 0；系统页“端口与路径”）：从映射端口发出的流量直连（BT 的 UDP 连接、DHT、UDP tracker）。映射从 miniupnpd 的租约文件读取（NAT-PMP、PCP 的也在内） |
+| global | upnp_direct_tcp | BT 主动发起的 TCP 连接也直连（默认 0，需要 upnp_direct 和内核分流）：同一端口映射了 TCP 和 UDP 的设备（BT 软件的做法），到非常用端口（同 `highport`）的 TCP 连接没有命中内核里的规则时直连 |
 | global | lan_ifaces | 被代理的逻辑接口列表，默认 `lan`；可以加 VPN 等接口，界面里从系统接口中选择 |
 | global | lan_devices | 直接指定设备名（如 `br-lan`），设置后不再查询 lan_ifaces |
 | dns | listen_port | mosdns 监听端口，默认 5335（不要用 5353，mDNS 占用） |
@@ -56,7 +58,10 @@
 ## 已知限制
 
 - Xray 只认得出未加密的 BT 握手和 uTP。加密的 BT 连接、DHT、UDP tracker 识别不出来，只能按端口（`highport`）判断，
-  会连带使用高位端口的游戏和语音
+  会连带使用高位端口的游戏和语音。下载软件开了 UPnP 时，用“UPnP 映射直连”更准
+- UPnP 映射直连只对 IPv4 有效，也不分是什么软件：游戏机、NAS 申请的映射同样直连，而且从映射端口发出的流量
+  优先于分流规则（包括阻断的 IP）；`upnp_direct_tcp` 是推测，会连带这台设备上其他使用高位端口的程序。单独设置了出口的设备（按设备分流）不受影响。
+  映射出现之前已经进了 Xray 的连接不会中途改成直连
 - 内核分流按目的 IP 判定：端口/协议规则只对进入 Xray 的流量生效。
   例如启用“国内 IP 直连”时，“22 端口走代理”对国内 IP 不生效（国内 IP 在内核已直连）
 - 内核里域名规则解析出的地址先于 IP 规则判定，IP 规则之间保持表中的顺序（最多 8 组连续同类规则）；

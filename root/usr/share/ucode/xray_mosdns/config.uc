@@ -17,10 +17,11 @@ const CFG = 'xray-mosdns';
 // look like nothing at all, so for those there is "highport": every port
 // from 1024 up that no common service uses. The names are also in
 // routing.js, with their labels.
+export const HIGHPORT = '1024-1934,1936-2051,2054-2081,2084-2085,2088-2094,2097-3388,3390-3477,3482-5059,' +
+	'5062-5221,5224-5227,5231-5348,5350-7999,9000-9417,9419-19301,19310-65535';
 const APPS = {
 	bittorrent: [ { protocol: [ 'bittorrent' ] } ],
-	highport: [ { port: '1024-1934,1936-2051,2054-2081,2084-2085,2088-2094,2097-3388,3390-3477,3482-5059,' +
-	                    '5062-5221,5224-5227,5231-5348,5350-7999,9000-9417,9419-19301,19310-65535' } ],
+	highport: [ { port: HIGHPORT } ],
 	quic: [ { protocol: [ 'quic' ] } ],
 	call: [ { port: '3478-3481,5060-5061,5349,19302-19309' } ],
 	ssh: [ { network: 'tcp', port: '22' } ],
@@ -86,6 +87,10 @@ export function load(confdir) {
 			fwmark,
 			proxy_router,
 			self_mark,
+			// BT and the like, told by their UPnP port mappings, go out directly
+			upnp_direct: bool(g.upnp_direct),
+			// ... and so does their devices' TCP to uncommon ports (a guess)
+			upnp_direct_tcp: bool(g.upnp_direct) && bool(g.upnp_direct_tcp),
 			route_table,
 			log_level: str(g.log_level, 'warning'),
 			// days the plugin's own logs keep (logs.uc)

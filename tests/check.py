@@ -303,6 +303,17 @@ check({"type": "field", "domain": ["geosite:netflix"], "outboundTag": "a.node"} 
 check({"type": "field", "ip": ["192.0.2.0/24"], "outboundTag": "b.node"} in x["routing"]["rules"], "groups: plain node target")
 check(x["routing"]["rules"][-1] == {"type": "field", "network": "tcp,udp", "balancerTag": "hk.group"}, "groups: main target is a group")
 check(chain(n, "dns_redirect") == ['iifname { "br-lan" } meta l4proto { tcp, udp } th dport 53 counter redirect to :5335'] and "flush chain inet xray-mosdns dns_redirect" in n, "watchdog off: the redirect rule is static in nft.rules")
+# UPnP mappings (with the TCP guess here, without in "nosniff" and "named", off in "chnroute")
+pc = chain(n, "prerouting")
+UP = 'ip saddr . meta l4proto . th sport @upnp_ports return comment "from a UPnP mapped port"'
+UH = [i for i, r in enumerate(pc) if r.startswith("ip saddr @upnp_hosts tcp dport { 1024-1934, ") and " return comment " in r]
+check(pc.index("ct state != new return") < pc.index("ip daddr @bypass4 return") < pc.index(UP) < pc.index("ip daddr @direct4_dns return")
+      and UH == [len(pc) - 2] and pc[-1] == "goto do_tproxy", f"upnp: mapped ports ahead of the rules, the device's other TCP just before a proxy default {UH} {len(pc)}")
+check("upnp" not in " ".join(chain(n, "output")), "upnp: not for the router's own traffic")
+check("flush set inet xray-mosdns upnp" not in n and n.count("add set inet xray-mosdns upnp_") == 2, "upnp: sets declared, not flushed by a reload")
+nn, ns, nc = load("named")[2], load("nosniff")[2], load("chnroute")[2]
+check(all(UP in chain(r, "prerouting") and "@upnp_hosts" not in r for r in (nn, ns)), "upnp: without the second switch only the mapped ports")
+check("upnp" not in nc, "upnp: off leaves nothing in the rules")
 # router's own traffic (proxy_router = tcp, watchdog off in this fixture)
 oc = chain(n, "output")
 check(oc[0] == 'meta mark 0xff return comment "sent by Xray or mosdns"' and oc[1] == "meta l4proto != tcp return", "router: own packets of Xray/mosdns are skipped first, then only TCP is considered")
@@ -658,6 +669,17 @@ else:
           f"logs: older than 30 days dropped (console, JSON, with an offset, continuation lines with theirs); no times, not cut {txt('logs-a')} {txt('logs-b')}")
     check(txt("logs-c") == ["9"], f"logs: kept under the size limit, the newest lines {txt('logs-c')}")
 
+    # upnp.uc: a lease file to the two kernel sets
+    T = "element inet xray-mosdns"
+    check(txt("upnp") == ["flush set inet xray-mosdns upnp_ports",
+                          f"add {T} upnp_ports {{ " + ", ".join(f"192.168.1.{e}s" for e in (
+                              "20 . tcp . 51413 timeout 180", "20 . udp . 51413 timeout 180", "30 . tcp . 32400 timeout 180",
+                              "40 . tcp . 6000 timeout 100", "40 . udp . 6000 timeout 8", "50 . tcp . 7000 timeout 180")) + " }",
+                          "flush set inet xray-mosdns upnp_hosts",
+                          f"add {T} upnp_hosts {{ 192.168.1.20 timeout 180s, 192.168.1.40 timeout 8s }}"],
+          f"upnp: elements last as long as the lease, 3 minutes at most; over or malformed ones left out; hosts by a port mapped for both {txt('upnp')}")
+    check(txt("upnp-none") == ["flush set inet xray-mosdns upnp_ports", "flush set inet xray-mosdns upnp_hosts"], "upnp: no lease file, no mappings")
+
     def utc(ts):
         return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ts))
 
@@ -671,10 +693,10 @@ else:
                      f"{utc(1763730002)} WARN: upstream error error=timeout",
                      f"{utc(1763730003)} WARN forward_remote: upstream err addr=tcp://8.8.8.8:53"],
           f"log mosdns: plain lines as they are, JSON lines readable (seconds or mosdns-x's ISO time), query lines left out: {lm[4:]}")
-    check(txt("log-app") == sl[5:10], f"log app: the service's tags, its helpers by name, procd's notes on them: {txt('log-app')}")
-    check(txt("log-all") == sl[0:2] + sl[3:10], "log: without a source, all three in order, nothing else")
+    check(txt("log-app") == sl[5:11], f"log app: the service's tags, its helpers by name, procd's notes on them: {txt('log-app')}")
+    check(txt("log-all") == sl[0:2] + sl[3:11], "log: without a source, all three in order, nothing else")
     check(txt("log-legacy") == txt("log-all"), "log: `log.sh <lines>` from older pages still works")
-    check(txt("log-tail") == sl[8:10], "log: the line count keeps the newest lines")
+    check(txt("log-tail") == sl[9:11], "log: the line count keeps the newest lines")
 
     q = res("querylog")
     qe = q.get("entries") or []
@@ -712,7 +734,7 @@ def runtime_env(case):
 rt = runtime_env("chnroute")
 check(rt == {"XRAY_BIN": "/usr/bin/xray", "MOSDNS_BIN": "/usr/bin/mosdns", "GEO_DIR": "/usr/share/v2ray",
              "TPROXY_PORT": "12345", "API_PORT": "10085", "SOCKS_PORT": "1070", "DNS_PORT": "5335", "STATS_PORT": "5336", "LOG_DAYS": "30", "QUERY_LOG_MAX": "4194304", "DNS_REDIRECT": "1",
-             "DNS_WATCH": "manage", "FWMARK": "0x1", "ROUTE_TABLE": "100", "IPV6": "0", "KERNEL_SPLIT": "1",
+             "DNS_WATCH": "manage", "FWMARK": "0x1", "ROUTE_TABLE": "100", "IPV6": "0", "KERNEL_SPLIT": "1", "UPNP_DIRECT": "0",
              "DEFAULT_ACTION": "proxy", "PROBE_INTERVAL": "1m", "PROBE_BACKUP": "0", "PROBE_PORT": "",
              "PROBE_URL": "https://www.gstatic.com/generate_204", "PROBE_URL_BACKUP": "", "MAIN_TARGET": "hk1", "ECS_IFACES": ""},
       f"runtime.env (chnroute): {rt}")

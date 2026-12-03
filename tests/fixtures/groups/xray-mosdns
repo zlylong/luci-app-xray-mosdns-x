@@ -6,6 +6,8 @@ config global 'global'
 	option probe_url 'https://probe.example/204'
 	option probe_interval '30s'
 	option proxy_router 'tcp'
+	option upnp_direct '1'
+	option upnp_direct_tcp '1'
 
 config dns 'dns'
 	option fallback '0'

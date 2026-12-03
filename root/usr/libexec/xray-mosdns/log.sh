@@ -6,7 +6,7 @@
 //                           lines, after its output in the system log if any
 //   log.sh app    [lines]   the service itself: start and reload, config
 //                           generation, firewall, DNS watchdog, group
-//                           watcher, blocklist updates
+//                           watcher, UPnP mappings, blocklist updates
 //   log.sh [lines]          every system log line of the three
 //
 // In the system log, procd names a daemon's output after its binary
@@ -70,9 +70,9 @@ function idents(kind, bins) {
 }
 idents('xray', [ rt.XRAY_BIN, uci.get_first('xray-mosdns', 'global', 'xray_bin') ]);
 idents('mosdns', [ rt.MOSDNS_BIN, uci.get_first('xray-mosdns', 'dns', 'mosdns_bin') ]);
-for (let id in [ 'xray-mosdns', 'xray-mosdns-gen', 'groups.uc', 'dns-watchdog.sh' ])
+for (let id in [ 'xray-mosdns', 'xray-mosdns-gen', 'groups.uc', 'upnp.uc', 'dns-watchdog.sh' ])
 	by_ident[id] = 'app';
-const by_instance = { xray: 'xray', mosdns: 'mosdns', dnswatch: 'app', groups: 'app' };
+const by_instance = { xray: 'xray', mosdns: 'mosdns', dnswatch: 'app', groups: 'app', upnp: 'app' };
 
 function lines_of(cmd) {
 	const p = fs.popen(`${cmd} 2>/dev/null`, 'r');

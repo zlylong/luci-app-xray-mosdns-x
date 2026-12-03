@@ -7,6 +7,7 @@ config global 'global'
 	option main_target 'hk'
 	option default_action 'direct'
 	option proxy_router 'tcp,udp'
+	option upnp_direct '1'
 	option fwmark '0x3'
 
 config dns 'dns'

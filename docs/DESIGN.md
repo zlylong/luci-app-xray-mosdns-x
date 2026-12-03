@@ -22,6 +22,7 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
   非新建连接                            ──► 内核直接转发
   新连接按目的地址判定一次：
     保留地址 / 节点地址 / bypass_ips   ──► 直连
+    从 UPnP 映射端口发出（upnp_ports，可选） ──► 直连
     同时在 direct4_dns 和 proxy4_dns   ──► TProxy，Xray 按嗅探到的域名判定（开启嗅探时）
     direct4_dns（域名规则解析出的地址）  ──► 直连
     proxy4_dns                          ──► TProxy :12345 ──► Xray
@@ -47,6 +48,9 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
   从其他接口（包括 WAN）进入的流量、发往路由器自身的流量都不会被 TProxy
 - **Xray 不参与解析**：路由策略为 `AsIs`，没有内置 DNS。透明代理的连接自带真实目的地址（就是 mosdns-x 给客户端的那个），
   IP 规则按它匹配，域名规则按嗅探到的域名匹配；“域名没命中时按解析结果判断”由 mosdns-x 在 DNS 阶段完成
+- **UPnP 映射直连**（可选）：加密的 BT、DHT 没有可以嗅探的特征，但 BT 软件会向路由器申请端口映射。`upnp.uc` 每 10 秒看一次
+  miniupnpd 的租约文件，写进内核集合 `upnp_ports`（设备、协议、端口）和 `upnp_hosts`。每个元素的超时就是租约剩下的时间，
+  最多 3 分钟，映射还在就一直续：租约到期由内核自己删除，撤销的映射下一轮删除，看护进程退出时也不会留下放行的规则
 - **连接级判定**：一个连接只在首包判定一次，之后集合内容变化不会打断已有连接
 - **节点域名不在生成配置时解析**：直接交给 Xray 在拨号时解析，开机 WAN 未就绪也能启动，
   节点 IP 变化无需重启；节点域名在 mosdns 中固定走国内上游
@@ -128,6 +132,7 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
 │   └── util.uc                               校验、YAML 输出等
 ├── root/usr/libexec/xray-mosdns/             状态、流量、测速、更新、导入等辅助脚本
 │   ├── groups.uc                             节点组：查询当前出口、锁定、看护进程
+│   ├── upnp.uc                               把路由器的 UPnP 端口映射写进内核集合（UPnP 映射直连）
 │   ├── geoview.uc                            geo 数据查询：tags / lookup / list / dump
 │   ├── adlist.uc                             拦截列表：下载、转换为 mosdns 域名文件、定时更新
 │   ├── info.sh                               只读查询（节点组出口、拦截列表状态、版本）：只有只读权限的

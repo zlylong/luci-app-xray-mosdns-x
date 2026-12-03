@@ -292,6 +292,7 @@ write('runtime.env', join('\n', [
 	`ROUTE_TABLE=${g.route_table}`,
 	`IPV6=${g.ipv6 ? 1 : 0}`,
 	`KERNEL_SPLIT=${g.kernel_split ? 1 : 0}`,
+	`UPNP_DIRECT=${g.upnp_direct ? 1 : 0}`,
 	`DEFAULT_ACTION=${g.default_action}`,
 	// the group watcher's pace and whether it may switch to the backup probe
 	`PROBE_INTERVAL=${g.probe_interval}`,
