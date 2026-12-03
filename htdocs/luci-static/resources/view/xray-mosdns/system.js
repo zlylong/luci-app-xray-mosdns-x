@@ -79,11 +79,11 @@ return view.extend({
 		o.placeholder = '30';
 
 		o = s.taboption('ports', form.Flag, 'upnp_direct', _('UPnP 映射直连'),
-			_('BT / PT 软件一般会向路由器申请 UPnP 端口映射，据此自动认出它们的连接并直连，加密的也有效；映射到期或撤销后自动取消。需要路由器开着 UPnP 服务，只对 IPv4 有效。'));
+			_('BT / PT 软件一般会向路由器申请 UPnP 端口映射。打开后，从映射端口发出的流量直连，并自动学习它联系过的对端（IP 和端口），同一台设备用 TCP 连这些对端也直连，加密的连接同样有效。映射到期或撤销后自动取消。需要路由器开着 UPnP 服务，只对 IPv4 有效。'));
 		o.default = '0';
 
 		o = s.taboption('ports', form.Value, 'upnp_tcp_ports', _('额外直连的端口'),
-			_('一般留空。只在下载软件关闭了 uTP 时需要：它主动发起的 TCP 连接认不出来，只能按目标端口判断，例如 10000-65535。同一台设备上连到这些端口的其他程序（例如游戏）也会直连。'));
+			_('自动学习的补充，一般留空。下载软件关闭了 uTP 时，不会先从映射端口联系对端，自动学习就认不出它主动发起的 TCP 连接，这时才需要填目标端口，例如 10000-65535。同一台设备上连到这些端口的其他程序（例如游戏）也会直连。'));
 		o.depends('upnp_direct', '1');
 		o.validate = function(sid, v) {
 			return (v || '').split(/[ ,]+/).every(function(p) {

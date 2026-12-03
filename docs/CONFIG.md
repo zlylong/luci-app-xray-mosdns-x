@@ -15,8 +15,8 @@
 | global | proxy_router | 代理路由器自身的流量：0（默认）/ tcp / tcp,udp |
 | global | self_mark | Xray 和 mosdns 自身流量的标记，默认 0xff |
 | global | kernel_split | 内核分流（默认 1）；0 = 所有流量进 Xray 再分流 |
-| global | upnp_direct | UPnP 映射直连（默认 0；系统页“端口与路径”）：从映射端口发出的流量（BT 的 UDP 连接、DHT、UDP tracker）直连，同一台设备用 TCP 连这些对端（同一地址和端口）也直连。映射从 miniupnpd 的租约文件读取（NAT-PMP、PCP 的也在内） |
-| global | upnp_tcp_ports | 额外直连的端口（默认空）：申请了 BT 式映射的设备，到这些端口的 TCP 连接没有命中内核里的规则时直连，需要内核分流。端口或范围用逗号分隔，只在下载软件关了 uTP 时需要 |
+| global | upnp_direct | UPnP 映射直连（默认 0；系统页“端口与路径”）：从映射端口发出的流量（BT 的 UDP 连接、DHT、UDP tracker）直连，并自动学习联系过的对端：同一台设备用 TCP 连这些对端（同一地址和端口）也直连。映射从 miniupnpd 的租约文件读取（NAT-PMP、PCP 的也在内） |
+| global | upnp_tcp_ports | 额外直连的端口（默认空）：申请了 BT 式映射的设备，到这些端口的 TCP 连接没有命中内核里的规则时直连，需要内核分流。端口或范围用逗号分隔。自动学习的补充，只在下载软件关了 uTP、学不到对端时需要 |
 | global | lan_ifaces | 被代理的逻辑接口列表，默认 `lan`；可以加 VPN 等接口，界面里从系统接口中选择 |
 | global | lan_devices | 直接指定设备名（如 `br-lan`），设置后不再查询 lan_ifaces |
 | dns | listen_port | mosdns 监听端口，默认 5335（不要用 5353，mDNS 占用） |
