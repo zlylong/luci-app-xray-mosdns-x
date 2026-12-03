@@ -11,6 +11,25 @@ import { fail, note, bool, str, port, list, words, ipver, uniq_list } from 'xray
 
 const CFG = 'xray-mosdns';
 
+// Rules of type "app": what each name stands for, as conditions of Xray
+// rules (any of them). "protocol" is what Xray sniffs. Of BitTorrent it
+// knows the plain handshake and uTP; encrypted peers, DHT and UDP trackers
+// look like nothing at all, so for those there is "highport": every port
+// from 1024 up that no common service uses. The names are also in
+// routing.js, with their labels.
+const APPS = {
+	bittorrent: [ { protocol: [ 'bittorrent' ] } ],
+	highport: [ { port: '1024-1934,1936-2051,2054-2081,2084-2085,2088-2094,2097-3388,3390-3477,3482-5059,' +
+	                    '5062-5221,5224-5227,5231-5348,5350-7999,9000-9417,9419-19301,19310-65535' } ],
+	quic: [ { protocol: [ 'quic' ] } ],
+	call: [ { port: '3478-3481,5060-5061,5349,19302-19309' } ],
+	ssh: [ { network: 'tcp', port: '22' } ],
+	mail: [ { network: 'tcp', port: '25,110,143,465,587,993,995' } ],
+	remote: [ { port: '3389,5900-5901' } ],
+	vpn: [ { network: 'udp', port: '500,1194,1701,4500,51820' }, { network: 'tcp', port: '1194,1723' } ],
+	ntp: [ { network: 'udp', port: '123' } ],
+};
+
 function sections(all, stype) {
 	let out = [];
 	for (let name in keys(all))
@@ -313,11 +332,25 @@ export function load(confdir) {
 				if (!m || +m[1] < 1 || +m[1] > 65535 || (m[3] && (+m[3] < +m[1] || +m[3] > 65535)))
 					fail(`rule ${s['.name']}: '${v}' is not a port or port range`);
 			}
+		let matches = [];
+		if (type == 'app') {
+			for (let v in values) {
+				if (!APPS[v])
+					note(`rule ${s['.name']}: unknown protocol '${v}', skipped`);
+				else if (APPS[v][0].protocol && !cfg.global.sniffing)
+					note(`rule ${s['.name']}: '${v}' is only recognised with sniffing on, skipped`);
+				else
+					push(matches, ...APPS[v]);
+			}
+			if (!length(matches))
+				continue;
+		}
 		push(cfg.rules, {
 			name: s['.name'],
 			type,
 			raw: join(',', values),
 			values,
+			matches,
 			outbound: str(s.outbound, 'main'),
 		});
 	}
@@ -506,7 +539,7 @@ export function plan(cfg) {
 	p.main_class = claim(p.main, 'main target');
 
 	for (let r in cfg.rules) {
-		if (!(r.type in [ 'domain', 'ip', 'port', 'network' ])) {
+		if (!(r.type in [ 'domain', 'ip', 'port', 'network', 'app' ])) {
 			note(`rule ${r.name}: unknown type '${r.type}', skipped`);
 			continue;
 		}

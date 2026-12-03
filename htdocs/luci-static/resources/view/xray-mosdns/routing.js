@@ -10,7 +10,21 @@ var RULE_TYPES = {
 	domain: _('域名'),
 	ip: _('IP / CIDR'),
 	port: _('端口'),
-	network: _('协议')
+	network: _('TCP / UDP'),
+	app: _('应用协议')
+};
+
+/* the values of an "app" rule; what they match is in config.uc (APPS) */
+var APPS = {
+	bittorrent: _('BT / PT 下载（未加密的连接）'),
+	highport: _('非常用端口（加密的 BT / PT、DHT）'),
+	quic: _('QUIC（HTTP/3）'),
+	call: _('语音视频通话（STUN、SIP）'),
+	ssh: _('SSH'),
+	mail: _('邮件（SMTP、IMAP、POP3）'),
+	remote: _('远程桌面（RDP、VNC）'),
+	vpn: _('VPN（WireGuard、OpenVPN、IPsec）'),
+	ntp: _('NTP 对时')
 };
 
 /* rule values are a uci list; configs written before 0.9 hold one comma separated string */
@@ -113,7 +127,7 @@ return view.extend({
 
 		/* ------------------------------------------------------------ rules */
 		s = m.section(form.GridSection, 'rule', _('规则'),
-			_('拖动手柄调整顺序。“国内域名”“广告”这类预置行也是普通规则，可以关掉、改动或挪到任意位置。端口和协议规则只对进入 Xray 的流量生效。'));
+			_('拖动手柄调整顺序。“国内域名”“广告”这类预置行也是普通规则，可以关掉、改动或挪到任意位置。端口、TCP / UDP 和应用协议规则只对进入 Xray 的流量生效。'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.sortable = true;
@@ -141,7 +155,9 @@ return view.extend({
 		o = s.option(form.DummyValue, '_value', _('匹配值'));
 		o.modalonly = false;
 		o.textvalue = function(sid) {
-			var all = ruleValues(sid).join(', ');
+			var all = ruleValues(sid).map(function(v) {
+				return uci.get(xm.CONF, sid, 'rule_type') == 'app' ? (APPS[v] || v) : v;
+			}).join(', ');
 			if (!all.length)
 				return null;
 			return E('span', { 'title': all }, all.length > 60 ? all.substring(0, 60) + '…' : all);
@@ -149,16 +165,38 @@ return view.extend({
 
 		o = s.option(form.DynamicList, 'value', _('匹配值'),
 			_('域名：geosite:google、domain:example.com、full:a.example.com、keyword:abc，adlist:all 表示 DNS 页“广告过滤”标签里订阅的全部列表。' +
-			  'IP：192.0.2.0/24、geoip:telegram。端口：443、1000-2000。协议：tcp 或 udp。'));
+			  'IP：192.0.2.0/24、geoip:telegram。端口：443、1000-2000。TCP / UDP：tcp 或 udp。'));
 		o.modalonly = true;
 		o.rmempty = false;
-		o.cfgvalue = ruleValues;
+		/* shares its uci option with the list of protocols below: the one not shown must not remove it */
+		o.retain = true;
+		Object.keys(RULE_TYPES).forEach(function(k) {
+			if (k != 'app')
+				o.depends('rule_type', k);
+		});
+		o.cfgvalue = function(sid) {
+			return uci.get(xm.CONF, sid, 'rule_type') == 'app' ? [] : ruleValues(sid);
+		};
 		o.renderWidget = function() {
 			var node = form.DynamicList.prototype.renderWidget.apply(this, arguments);
 			var input = node.querySelector('input[type="text"]');
 			if (input)
 				input.setAttribute('list', 'xm-geo-tags');
 			return node;
+		};
+
+		o = s.option(form.MultiValue, '_apps', _('应用协议'),
+			_('可以多选。BT 客户端大多会加密连接，加密后识别不出来，要连“非常用端口”一起选；它会把游戏、语音等使用高位端口的流量也算进去，这条规则建议放在最后。' +
+			  'BT / PT 下载和 QUIC 靠嗅探识别。PT 站点和 tracker 的域名另用域名规则：geosite:category-pt、geosite:category-public-tracker。'));
+		o.ucioption = 'value';
+		o.modalonly = true;
+		o.rmempty = false;
+		o.retain = true;
+		o.display_size = 10;
+		o.depends('rule_type', 'app');
+		Object.keys(APPS).forEach(function(k) { o.value(k, APPS[k]); });
+		o.cfgvalue = function(sid) {
+			return ruleValues(sid).filter(function(v) { return APPS.hasOwnProperty(v); });
 		};
 
 		o = s.option(form.ListValue, 'outbound', _('出口'));

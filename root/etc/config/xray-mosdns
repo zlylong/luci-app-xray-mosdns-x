@@ -133,7 +133,8 @@ config adblock 'adblock'
 #	option fallback 'direct'
 
 # 分流规则：从上到下匹配，第一条命中的生效
-# rule_type: domain | ip | port | network
+# rule_type: domain | ip | port | network | app
+#   app（应用协议）的 value: bittorrent highport quic call ssh mail remote vpn ntp
 # outbound:  main（跟随分流总节点）| direct | block | <node section> | <group section>
 # 下面几条是预置规则，和你自己加的规则没有区别，可以关掉、修改、调整顺序。
 # 订阅的拦截列表（在 DNS 页的“广告过滤”标签里添加）。adlist:all 表示所有已启用的订阅
@@ -171,6 +172,15 @@ config rule 'builtin_gfw'
 	option rule_type 'domain'
 	list value 'geosite:gfw'
 	option outbound 'main'
+
+# BT / PT 下载直连，默认关闭。放在最后：highport 按端口判断，前面的规则优先
+config rule 'builtin_p2p'
+	option enabled '0'
+	option remarks 'BT / PT 下载'
+	option rule_type 'app'
+	list value 'bittorrent'
+	list value 'highport'
+	option outbound 'direct'
 
 # 按设备分流：先于所有规则生效，按 MAC 地址识别设备
 # network:  tcp,udp（全部）| udp | tcp     outbound: main | direct | <node section> | <group section>

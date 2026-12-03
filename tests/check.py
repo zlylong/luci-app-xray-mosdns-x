@@ -122,6 +122,15 @@ rules = x["routing"]["rules"]
 check(rules[-1] == {"type": "field", "network": "tcp,udp", "outboundTag": "hk1.node"}, "chnroute: default must be the main node")
 check(x["log"] == {"loglevel": "warning", "access": "none"}, f"defaults: Xray warnings only, no access log flooding the system log {x['log']}")
 check({"type": "field", "ip": ["geoip:cn"], "outboundTag": "direct"} in rules, "chnroute: geoip:cn direct rule missing")
+i = rules.index({"type": "field", "protocol": ["bittorrent"], "outboundTag": "direct"})
+check(rules[i + 1:i + 3] == [{"type": "field", "network": "udp", "port": "500,1194,1701,4500,51820", "outboundTag": "direct"},
+                             {"type": "field", "network": "tcp", "port": "1194,1723", "outboundTag": "direct"}],
+      f"app rule: one Xray rule per condition, in place, an unknown name left out {rules[i:i + 4]}")
+# the page offers exactly the protocols the generator knows, and the port list is in order
+apps = [re.findall(r"^\t(\w+):", re.search(r"APPS = \{\n(.*?)\n\};", open(f"{base}/{f}", encoding="utf-8").read(), re.S)[1], re.M)
+        for base, f in ((os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "root/usr/share/ucode/xray_mosdns/config.uc"),
+                        (os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "htdocs/luci-static/resources/view/xray-mosdns/routing.js"))]
+check(apps[0] == apps[1] and len(apps[0]) == 9, f"app rules: routing.js and config.uc list the same protocols {apps}")
 check(x["outbounds"][0]["settings"]["vnext"][0]["address"] == "hk1.example.net", "node hostname must be passed to Xray unresolved")
 check(x["outbounds"][1]["settings"]["servers"][0]["password"] == 'p@ss"word', "password with a quote must survive")
 main = plugin(m, "main_sequence")["args"]["exec"]
@@ -403,6 +412,9 @@ check(len(open(f"{out}/nosniff/nft-flush-dns.rules").read().splitlines()) == 4 a
       "nosniff: all four learned sets are emptied when the DNS rules change; proxy by default: no inbound for proxied names")
 pre = chain(n, "prerouting")
 check("sniffing" not in x["inbounds"][0], "nosniff: Xray does not sniff")
+check(not any("bittorrent" in r.get("protocol", []) for r in x["routing"]["rules"])
+      and any(r.get("port") == "1194,1723" for r in x["routing"]["rules"]),
+      "nosniff: of an app rule only what does not need sniffing")
 check(x["log"] == {"loglevel": "info"}, f"log_level info: with Xray's access log {x['log']}")
 check(not any("@direct4_dns ip daddr @proxy4_dns" in r for r in pre) and pre.index("ip daddr @direct4_dns return") < pre.index("ip daddr @proxy4_dns goto do_tproxy"),
       "nosniff: Xray could not decide by name, so the direct set keeps precedence")

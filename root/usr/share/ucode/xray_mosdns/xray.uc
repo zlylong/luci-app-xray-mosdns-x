@@ -178,6 +178,10 @@ export function build(cfg, plan, env) {
 		case 'ip':      rule.ip = r.values; break;
 		case 'port':    rule.port = r.raw; break;
 		case 'network': rule.network = r.raw; break;
+		case 'app':
+			for (let m in r.matches)
+				push(rules, { ...rule, ...m, ...plan.target(r.outbound) });
+			continue;
 		}
 		push(rules, { ...rule, ...plan.target(r.outbound) });
 	}
