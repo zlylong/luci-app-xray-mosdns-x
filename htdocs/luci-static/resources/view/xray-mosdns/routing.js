@@ -9,9 +9,14 @@
 var RULE_TYPES = {
 	domain: _('域名'),
 	ip: _('IP / CIDR'),
-	port: _('端口'),
-	network: _('TCP / UDP'),
+	port: _('端口（TCP / UDP）'),
 	app: _('应用协议')
+};
+
+var NETWORKS = {
+	'tcp,udp': _('全部（TCP + UDP）'),
+	'udp': _('仅 UDP'),
+	'tcp': _('仅 TCP')
 };
 
 /* the values of an "app" rule; what they match is in config.uc (APPS) */
@@ -105,9 +110,10 @@ return view.extend({
 		var tags = res[1] || {};
 
 		/* browser-native autocomplete for geosite:/geoip: tags in the rule editor */
-		var datalist = E('datalist', { 'id': 'xm-geo-tags' },
-			(tags.geosite || []).map(function(t) { return E('option', { 'value': 'geosite:' + t }); })
-				.concat((tags.geoip || []).map(function(t) { return E('option', { 'value': 'geoip:' + t }); })));
+		var datalists = [ 'geosite', 'geoip' ].map(function(kind) {
+			return E('datalist', { 'id': 'xm-' + kind },
+				(tags[kind] || []).map(function(t) { return E('option', { 'value': kind + ':' + t }); }));
+		});
 
 		m = new form.Map(xm.CONF, _('分流'),
 			_('决定哪些流量走代理。规则从上到下匹配，第一条命中的生效，都没命中的按“未命中规则时”处理。域名规则同时决定该域名用哪一路 DNS 解析。'));
@@ -127,7 +133,7 @@ return view.extend({
 
 		/* ------------------------------------------------------------ rules */
 		s = m.section(form.GridSection, 'rule', _('规则'),
-			_('拖动手柄调整顺序。“国内域名”“广告”这类预置行也是普通规则，可以关掉、改动或挪到任意位置。端口、TCP / UDP 和应用协议规则只对进入 Xray 的流量生效。'));
+			_('拖动手柄调整顺序。“国内域名”“广告”这类预置行也是普通规则，可以关掉、改动或挪到任意位置。端口和应用协议规则只对进入 Xray 的流量生效。'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.sortable = true;
@@ -151,6 +157,15 @@ return view.extend({
 			var t = uci.get(xm.CONF, sid, 'rule_type') || 'domain';
 			return RULE_TYPES[t] || t;
 		};
+		/* Saving with the value missing fails, but what is in order is taken
+		   over all the same: without this, closing the dialog then leaves the
+		   new type with the old type's values. */
+		o.write = function(sid, type) {
+			var field = { domain: 'value', ip: '_ips', port: '_ports', app: '_apps' }[type];
+			var v = this.section.children.filter(function(c) { return c.option == field; })[0];
+			if (!v || (v.isValid(sid) && L.toArray(v.formvalue(sid)).length))
+				return form.ListValue.prototype.write.apply(this, arguments);
+		};
 
 		o = s.option(form.DummyValue, '_value', _('匹配值'));
 		o.modalonly = false;
@@ -160,30 +175,50 @@ return view.extend({
 			}).join(', ');
 			if (!all.length)
 				return null;
+			var net = uci.get(xm.CONF, sid, 'rule_type') == 'port' && uci.get(xm.CONF, sid, 'network');
+			if (net == 'tcp' || net == 'udp')
+				all = net.toUpperCase() + ' ' + all;
 			return E('span', { 'title': all }, all.length > 60 ? all.substring(0, 60) + '…' : all);
 		};
 
-		o = s.option(form.DynamicList, 'value', _('匹配值'),
-			_('域名：geosite:google、domain:example.com、full:a.example.com、keyword:abc，adlist:all 表示 DNS 页“广告过滤”标签里订阅的全部列表。' +
-			  'IP：192.0.2.0/24、geoip:telegram。端口：443、1000-2000。TCP / UDP：tcp 或 udp。'));
+		/* One input per kind of value, all kept in the uci option "value": the
+		   ones not shown must not remove it (retain). `list`: the names the
+		   browser offers while typing. */
+		function valueOption(type, name, title, descr, list) {
+			var o = s.option(form.DynamicList, name, title, descr);
+			o.ucioption = 'value';
+			o.modalonly = true;
+			o.rmempty = false;
+			o.retain = true;
+			o.depends('rule_type', type);
+			o.cfgvalue = function(sid) {
+				return (uci.get(xm.CONF, sid, 'rule_type') || 'domain') == type ? ruleValues(sid) : [];
+			};
+			if (list)
+				o.renderWidget = function() {
+					var node = form.DynamicList.prototype.renderWidget.apply(this, arguments);
+					var input = node.querySelector('input[type="text"]');
+					if (input)
+						input.setAttribute('list', list);
+					return node;
+				};
+			return o;
+		}
+
+		valueOption('domain', 'value', _('域名'),
+			_('geosite:google、domain:example.com、full:a.example.com、keyword:abc；adlist:all 表示 DNS 页“广告过滤”标签里订阅的全部列表。'), 'xm-geosite');
+		valueOption('ip', '_ips', _('IP / CIDR'), _('192.0.2.0/24、geoip:telegram。'), 'xm-geoip');
+
+		o = s.option(form.ListValue, 'network', _('协议'));
 		o.modalonly = true;
-		o.rmempty = false;
-		/* shares its uci option with the list of protocols below: the one not shown must not remove it */
-		o.retain = true;
-		Object.keys(RULE_TYPES).forEach(function(k) {
-			if (k != 'app')
-				o.depends('rule_type', k);
-		});
-		o.cfgvalue = function(sid) {
-			return uci.get(xm.CONF, sid, 'rule_type') == 'app' ? [] : ruleValues(sid);
-		};
-		o.renderWidget = function() {
-			var node = form.DynamicList.prototype.renderWidget.apply(this, arguments);
-			var input = node.querySelector('input[type="text"]');
-			if (input)
-				input.setAttribute('list', 'xm-geo-tags');
-			return node;
-		};
+		Object.keys(NETWORKS).forEach(function(k) { o.value(k, NETWORKS[k]); });
+		o.default = 'tcp,udp';
+		o.retain = true;	/* same reason; only port rules look at it */
+		o.depends('rule_type', 'port');
+
+		o = valueOption('port', '_ports', _('目标端口'), _('端口或范围，例如 443、1000-2000；全部端口填 1-65535。'));
+		o.datatype = 'or(port, portrange)';
+		o.placeholder = '1000-2000';
 
 		o = s.option(form.MultiValue, '_apps', _('应用协议'),
 			_('可以多选。BT 客户端大多会加密连接，加密后识别不出来，要连“非常用端口”一起选；它会把游戏、语音等使用高位端口的流量也算进去，这条规则建议放在最后。' +
@@ -207,11 +242,6 @@ return view.extend({
 		};
 
 		/* ------------------------------------------------------------ devices */
-		var NETWORKS = {
-			'tcp,udp': _('全部（TCP + UDP）'),
-			'udp': _('仅 UDP'),
-			'tcp': _('仅 TCP')
-		};
 		var macHints = {};
 		(res[2] ? res[2].getMACHints() : []).forEach(function(h) {
 			macHints[h[0].toLowerCase()] = h[1];
@@ -283,7 +313,7 @@ return view.extend({
 			var first = node.querySelector('.cbi-section');
 			if (first)
 				first.parentNode.insertBefore(presets, first);
-			node.appendChild(datalist);
+			datalists.forEach(function(d) { node.appendChild(d); });
 			return node;
 		});
 	}

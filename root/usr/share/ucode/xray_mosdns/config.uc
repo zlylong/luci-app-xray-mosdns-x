@@ -358,6 +358,8 @@ export function load(confdir) {
 				if (!m || +m[1] < 1 || +m[1] > 65535 || (m[3] && (+m[3] < +m[1] || +m[3] > 65535)))
 					fail(`rule ${s['.name']}: '${v}' is not a port or port range`);
 			}
+		// a port rule may be for one of the two only
+		const network = (type == 'port' && s.network in [ 'tcp', 'udp' ]) ? s.network : null;
 		let matches = [];
 		if (type == 'app') {
 			for (let v in values) {
@@ -377,6 +379,7 @@ export function load(confdir) {
 			raw: join(',', values),
 			values,
 			matches,
+			network,
 			outbound: str(s.outbound, 'main'),
 		});
 	}

@@ -176,7 +176,14 @@ export function build(cfg, plan, env) {
 				continue;
 			break;
 		case 'ip':      rule.ip = r.values; break;
-		case 'port':    rule.port = r.raw; break;
+		case 'port':
+			if (r.network)
+				rule.network = r.network;
+			// all ports of one protocol: the protocol says it
+			if (!r.network || r.raw != '1-65535')
+				rule.port = r.raw;
+			break;
+		// until 1.0.13; uci-defaults makes port rules of them
 		case 'network': rule.network = r.raw; break;
 		case 'app':
 			for (let m in r.matches)

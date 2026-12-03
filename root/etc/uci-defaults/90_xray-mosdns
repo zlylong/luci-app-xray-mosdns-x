@@ -135,6 +135,20 @@ uci -q get xray-mosdns.builtin_adlist >/dev/null 2>&1 || {
 	[ -n "$pos" ] && uci -q reorder "xray-mosdns.builtin_adlist=$pos"
 }
 
+# 1.0.14: "TCP / UDP" rules are port rules with a protocol
+for r in $(uci -q -X show xray-mosdns | sed -n "s/^xray-mosdns\.\([^.]*\)\.rule_type='network'\$/\1/p"); do
+	s "$r.rule_type" 'port'
+	v=$(g "$r.value")
+	uci -q delete "xray-mosdns.$r.value"
+	case "$v" in
+		*tcp*udp*|*udp*tcp*) s "$r.network" 'tcp,udp' ;;
+		*tcp*) s "$r.network" 'tcp' ;;
+		*udp*) s "$r.network" 'udp' ;;
+		*) continue ;;	# nothing in it: it did nothing, and still does
+	esac
+	uci -q add_list "xray-mosdns.$r.value=1-65535"
+done
+
 # drop removed legacy options/lists
 for opt in allow_coexist proxy_mode; do
 	uci -q delete "xray-mosdns.@global[0].$opt"

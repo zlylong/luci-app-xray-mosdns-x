@@ -432,6 +432,9 @@ check("sniffing" not in x["inbounds"][0], "nosniff: Xray does not sniff")
 check(not any("bittorrent" in r.get("protocol", []) for r in x["routing"]["rules"])
       and any(r.get("port") == "1194,1723" for r in x["routing"]["rules"]),
       "nosniff: of an app rule only what does not need sniffing")
+check({"type": "field", "network": "udp", "port": "443,1000-2000", "outboundTag": "block"} in x["routing"]["rules"]
+      and {"type": "field", "network": "udp", "outboundTag": "direct"} in x["routing"]["rules"],
+      "port rules: for one protocol; the TCP / UDP rules written until 1.0.13 (tests/migrate.sh: the same once converted)")
 check(x["log"] == {"loglevel": "info"}, f"log_level info: with Xray's access log {x['log']}")
 check(not any("@direct4_dns ip daddr @proxy4_dns" in r for r in pre) and pre.index("ip daddr @direct4_dns return") < pre.index("ip daddr @proxy4_dns goto do_tproxy"),
       "nosniff: Xray could not decide by name, so the direct set keeps precedence")

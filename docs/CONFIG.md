@@ -51,7 +51,8 @@
 | global | geo_dir | geosite.dat / geoip.dat 所在目录（默认 `/usr/share/v2ray`），mosdns-x、内核集合、Xray 和更新页共用 |
 | global | log_days | 插件自己的日志（mosdns-x 日志和查询日志、geo 定时更新日志、拦截列表更新日志）保留的天数（默认 30，1–365），每 6 小时清理一次；这些日志都在内存里，另有大小上限（mosdns-x 4 MB，其余 256 KB） |
 | global | geo_auto_update / geo_update_hour / geo_update_day | geo 数据定时更新：是否开启、钟点（0–23，默认 4）、星期几（0 = 周日 … 6，`*` = 每天，默认每天） |
-| rule | rule_type/value/outbound | 分流规则，从上到下匹配：domain/ip/port/network/app → main/节点/节点组/direct/block；`value` 是列表 |
+| rule | rule_type/value/outbound | 分流规则，从上到下匹配：domain/ip/port/app → main/节点/节点组/direct/block；`value` 是列表 |
+| rule | rule_type=port | `value` 是目标端口或范围（`443`、`1000-2000`，全部端口写 `1-65535`）；`network` 可选 tcp / udp，默认两者。≤1.0.13 的 network 规则升级时自动转换 |
 | rule | rule_type=app | 应用协议，`value` 可选：`bittorrent`（未加密的 BT / PT，靠嗅探）、`highport`（1024 以上、不是常见服务的端口，用来覆盖加密的 BT / PT 和 DHT）、`quic`（靠嗅探）、`call`（STUN、SIP）、`ssh`、`mail`、`remote`（RDP、VNC）、`vpn`、`ntp` |
 | rule | builtin_ads / builtin_cn_domain / builtin_cn_ip / builtin_noncn / builtin_gfw | 预置规则行，和普通规则完全一样，“快速预设”只是开关它们 |
 

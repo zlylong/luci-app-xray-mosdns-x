@@ -87,3 +87,18 @@ config rule
 	list value 'vpn'
 	list value 'nonsense'
 	option outbound 'direct'
+
+config rule
+	option enabled '1'
+	option rule_type 'port'
+	option network 'udp'
+	list value '443'
+	list value '1000-2000'
+	option outbound 'block'
+
+# as written until 1.0.13
+config rule
+	option enabled '1'
+	option rule_type 'network'
+	list value 'udp'
+	option outbound 'direct'
