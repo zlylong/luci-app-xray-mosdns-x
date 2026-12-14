@@ -568,6 +568,8 @@ ex = lambda g: sorted(p.rsplit("/", 1)[1] for p, m in acl[g]["file"].items() if 
 check(ex("read") == ["check-connect.sh", "geoview.uc", "info.sh", "latency.sh", "log.sh", "querylog.uc", "status.sh", "traffic.sh"]
       and ex("write") == ["adlist.uc", "groups.uc", "import-links.sh", "update.sh", "xray-mosdns"],
       f"rpcd ACL: the scripts it may run, update-local.sh not among them {ex('read')} {ex('write')}")
+wr = sorted(p for g in ("read", "write") for p, m in acl[g]["file"].items() if "write" in m)
+check(wr == ["/var/run/xray-mosdns-import.txt"], f"rpcd ACL: the one file it may write, not in /tmp {wr}")
 
 # ------------------------------------------------------------------ helper scripts (tests/scripts.sh)
 sd = f"{out}/scripts"
@@ -598,6 +600,8 @@ else:
           f"check-connect: a curl option, a URL, an extra argument: refused, curl not run {ng}")
     check('"name":"阿里连接"' in ng.get("cc-good", "") and ng.get("cc-curl-good", "").endswith("--url https://www.aliyun.com"),
           f"check-connect: a known check runs, the URL after --url {ng.get('cc-good')} | {ng.get('cc-curl-good')}")
+    check(all('rc=1 {"ok":false,"error":"links are read from /var/run/xray-mosdns-import.txt only"}' == ng.get(k) for k in ("imp-other", "imp-extra")),
+          f"import-links: only the page's file, in /var/run {ng.get('imp-other')} {ng.get('imp-extra')}")
     check(all('"error":"unknown action"' in ng.get(k, "") for k in ("upd-file", "upd-mfile", "upd-gdir")),
           f"update.sh: installs from local files are not its actions (update-local.sh, not in the ACL) "
           f"{ng.get('upd-file')} {ng.get('upd-mfile')} {ng.get('upd-gdir')}")
@@ -608,7 +612,7 @@ else:
           f"adlist.uc: no convert command (the tests use tests/adconvert.uc) {ng.get('ad-convert')} {ng.get('ad-convert-wrote')}")
     check(all("a program in /tmp, /var, /run or /dev is not run" in ng.get(k, "") for k in ("bin-versions", "bin-xray", "bin-dotdot"))
           and ng.get("neg-written") == "no",
-          f"update.sh: an xray_bin in /tmp (also by ..) is not run {ng.get('bin-versions')} {ng.get('bin-xray')} {ng.get('bin-dotdot')}")
+          f"update.sh: an xray_bin in /var (also by .. into /tmp) is not run {ng.get('bin-versions')} {ng.get('bin-xray')} {ng.get('bin-dotdot')}")
     check(ng.get("gen-bin", "").startswith("rc=1 ") and "a program in /tmp, /var, /run or /dev is not run" in ng.get("gen-bin", "")
           and ng.get("gen-bin-env") == "none",
           f"generator: an xray_bin in /var is refused {ng.get('gen-bin')} {ng.get('gen-bin-env')}")
@@ -618,6 +622,27 @@ else:
                           {"tag": "a.node", "uplink": 100, "downlink": 900, "total": 1000}], "error": None},
           f"traffic: node outbounds only, string and missing values, busiest first: {t}")
     check(res("traffic-bad") == {"nodes": [], "error": "bad_api_output"}, "traffic: output that is not JSON")
+
+    ow = {}
+    for line in open(f"{sd}/own.txt").read().splitlines():
+        k, _, v = line.partition(" ")
+        ow[k] = v
+    check(ow.get("log-theirs") == "rc=0 -rw------- 0 size=0" and ow.get("log-link") == "rc=0 file victim"
+          and ow.get("log-ours") == "rc=0 -rw------- keep",
+          f"start: a query log another user made first, or a link, is replaced by root's own; root's is kept {ow}")
+    check(ow.get("trim-theirs") == str(sum(len(f"query line {i}\n") for i in range(40)))
+          and ow.get("trim-ours", "").split()[0].isdigit() and int(ow["trim-ours"].split()[0]) <= 100
+          and ow.get("trim-ours", "").endswith("query line 39 left=0"),
+          f"watchdog: another user's log is not trimmed; root's is, through a copy of its own that goes {ow.get('trim-theirs')} {ow.get('trim-ours')}")
+    check('"files": { }' in ow.get("prune-theirs", "") and ow.get("prune-theirs", "").endswith("old line"),
+          f"logs.uc: another user's file is not rewritten {ow.get('prune-theirs')}")
+    check(ow.get("gen-share777", "").startswith("rc=0 lists=0 adblock.dir: others may write to") and ow.get("gen-share755") == "rc=0 lists=1 ",
+          f"generator: blocklists in a shared directory others may write to are left out of mosdns {ow.get('gen-share777')} | {ow.get('gen-share755')}")
+    du = {k[4:]: v for k, v in ow.items() if k.startswith("dir-")}
+    check(du.get("sticky/sub") == "ok" and du.get("sticky/new") == "ok" and du.get("open/sub", "").startswith("others may write to")
+          and du.get("theirs", "").endswith("belongs to another user") and du.get("theirs/new", "").endswith("belongs to another user")
+          and du.get("gw", "").startswith("others may write to") and du.get("link/sub", "").startswith("others may write to"),
+          f"dir_unsafe: sticky, open, another user's, group-writable, through a link {du}")
     check(res("traffic-down") == {"nodes": [], "error": "xray_not_running"}, "traffic: API unreachable, no xray process")
 
     u = res("update-versions")
@@ -943,6 +968,17 @@ else:
         except ValueError:
             return {"unparsed": ad.get(k)}
     check(adj("update1").get("ok") is True and adj("update1").get("total") == 2, f"adlist update: {ad.get('update1')}")
+    a3 = lambda k: adj(k).get("error") or ""
+    check(adj("theirs-update").get("ok") is False and "belongs to another user: blocklists are not kept in" in a3("theirs-update")
+          and ad.get("theirs-ensure", "").strip().endswith("rc=1") and "belongs to another user" in ad.get("theirs-ensure", "")
+          and adj("theirs-start").get("ok") is False and "belongs to another user" in a3("theirs-status")
+          and adj("theirs-status").get("lists") == {} and ad.get("theirs-victim") == "victim 6",
+          f"adlist: another user's xray-mosdns/ in a shared directory: update, ensure, start refused, the status says why, "
+          f"nothing followed their links {ad.get('theirs-update')} | {ad.get('theirs-ensure')} | {ad.get('theirs-status')} | {ad.get('theirs-victim')}")
+    check("others may write to" in a3("open-update") and "others may write to" in a3("groupw-update")
+          and adj("sticky-update").get("ok") is True and ad.get("victim-end") == "victim",
+          f"adlist: a top anyone may write to (refused), a subdirectory others may write to (refused), a sticky top (used) "
+          f"{ad.get('open-update')} | {ad.get('groupw-update')} | {ad.get('sticky-update')}")
     check(ad.get("top1") == "allow.txt block.txt gone1.allow gone1.block l1.allow l1.block mine.allow mine.block state.json xray-mosdns ",
           f"adlist update: writes into xray-mosdns/ and moves nothing at the top, where a configuration still running reads its lists {ad.get('top1')}")
     check(ad.get("sub1") == "allow.txt block.txt keys.txt l1.allow l1.block l1.keys l1.wild state.json wild.txt ", f"adlist update: the subdirectory {ad.get('sub1')}")

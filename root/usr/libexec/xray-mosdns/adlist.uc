@@ -57,6 +57,7 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import { convert_file } from 'xray_mosdns.adconvert';
+import { dir_unsafe } from 'xray_mosdns.util';
 
 const CONF = 'xray-mosdns';
 const SHIPPED = '/usr/share/xray-mosdns/adlist-catalog.json';
@@ -111,6 +112,15 @@ function settings() {
 		auto: (uci.get_first(CONF, 'adblock', 'auto_update') ?? '1') == '1',
 		hour,
 	};
+}
+
+// A shared directory that others could change under root (put a link of
+// theirs where a list is written): why, said for the page and the log, or
+// null. Nothing is read from or written to such a place; config.uc leaves
+// the lists out of mosdns then.
+function unsafe_dir(cfg) {
+	const why = cfg.own ? null : dir_unsafe(cfg.dir);
+	return why ? `${why}: blocklists are not kept in ${cfg.dir}` : null;
 }
 
 // Up to 0.9.7 the lists of a directory set in the options were kept at its
@@ -567,7 +577,7 @@ function cmd_catalog_sync() {
 	uci.unload(CONF);
 	const res = sync_catalog(cat);
 	const cfg = settings();
-	let state = load(state_path(cfg), null);
+	let state = unsafe_dir(cfg) ? null : load(state_path(cfg), null);
 	if (state?.lists) {
 		for (let id in keys(state.lists))
 			state.lists[id].catalog = res.flags[id] ?? null;
@@ -667,7 +677,17 @@ function cmd_update() {
 		return 1;
 	}
 	const cfg = settings();
-	system([ 'mkdir', '-p', cfg.dir ]);
+	let bad = unsafe_dir(cfg);
+	if (!bad) {
+		system([ 'mkdir', '-p', cfg.dir ]);
+		bad = unsafe_dir(cfg);
+	}
+	if (bad) {
+		unlock();
+		system([ 'logger', '-p', 'daemon.err', '-t', 'xray-mosdns', bad ]);
+		out({ ok: false, error: bad });
+		return 1;
+	}
 
 	// follow the catalogue first, so a moved list is fetched from its new address;
 	// when the registry cannot be reached the last known catalogue is used
@@ -774,6 +794,11 @@ function cmd_update() {
 }
 
 function cmd_start() {
+	const bad = unsafe_dir(settings());
+	if (bad) {
+		out({ ok: false, error: bad });
+		return 1;
+	}
 	if (running()) {
 		out({ ok: true, running: true });
 		return 0;
@@ -788,7 +813,8 @@ function cmd_start() {
 // Either way the state stays at the top and the next start tries again.
 function cmd_migrate() {
 	const cfg = settings();
-	if (cfg.own || type(load(`${cfg.base}/state.json`, null)?.lists) != 'object') {
+	// (ensure says why when the directory cannot be used)
+	if (cfg.own || unsafe_dir(cfg) || type(load(`${cfg.base}/state.json`, null)?.lists) != 'object') {
 		out({ ok: true, failed: [] });
 		return 0;
 	}
@@ -825,6 +851,11 @@ function cmd_ensure() {
 	uci.foreach(CONF, 'adlist', (s) => { if (s.enabled != '0' && s.url) wanted++; });
 	if (!wanted)
 		return 0;
+	const bad = unsafe_dir(cfg);
+	if (bad) {
+		warn(`${bad}\n`);
+		return 1;
+	}
 	const all = lists();
 	// data an update that was cut short left aside, back first (not while
 	// one runs: it may be in the middle of replacing)
@@ -885,7 +916,8 @@ function cmd_ensure() {
 
 function cmd_status() {
 	const cfg = settings();
-	const state = load(state_path(cfg), {});
+	const bad = unsafe_dir(cfg);
+	const state = bad ? {} : load(state_path(cfg), {});
 	// what the state says of a section that now has another address is not about it
 	let shown = {};
 	uci.foreach(CONF, 'adlist', (s) => {
@@ -895,7 +927,7 @@ function cmd_status() {
 	});
 	const busy = !!running();
 	out({ ok: true, running: busy, progress: busy ? load(PROGRESS, null) : null, dir: cfg.dir, lists: shown,
-		total: state.total ?? 0, finished: state.finished ?? null, error: state.error ?? null });
+		total: state.total ?? 0, finished: state.finished ?? null, error: bad ?? state.error ?? null });
 }
 
 // ---------------------------------------------------------------- cron

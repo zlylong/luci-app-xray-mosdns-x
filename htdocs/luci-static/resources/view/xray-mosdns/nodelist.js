@@ -6,7 +6,8 @@
 'require ui';
 'require xray-mosdns.common as xm';
 
-var IMPORT_FILE = '/tmp/xray-mosdns-import.txt';
+/* not in /tmp: there anyone could make the name first and read the links */
+var IMPORT_FILE = '/var/run/xray-mosdns-import.txt';
 
 function latencyBadge(res) {
 	if (!res || !res.ok)

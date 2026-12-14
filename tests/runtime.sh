@@ -728,6 +728,31 @@ printf "config adblock\n\toption dir '%s'\nconfig adlist 'l1'\n\toption url 'htt
 	echo "top3 $(ls -A "$AD2" | tr '\n' ' ')"
 	echo "sub3 $(ls -A "$AD2/xray-mosdns" | tr '\n' ' ')"
 } >> "$OUT/adlist.txt"
+
+# A shared directory others can change under root: their own xray-mosdns/
+# with links where root would write, a top anyone may write to without the
+# sticky bit, a subdirectory others may write to. Nothing is read or
+# written there, and the page and the start are told why.
+ADT="$OUT/adlists-theirs"; mkdir -p "$ADT/xray-mosdns"
+echo victim > "$OUT/victim-t"
+for n in .block.tmp .allow.tmp .l1.raw .l1.block.tmp block.txt state.json; do ln -s "$OUT/victim-t" "$ADT/xray-mosdns/$n"; done
+chown 1000 "$ADT/xray-mosdns"
+printf "config adblock\n\toption dir '%s'\nconfig adlist 'l1'\n\toption url 'https://lists.test/list1.txt'\n" "$ADT" > "$CONF"
+{
+	echo "theirs-update $(adl update)"
+	echo "theirs-ensure $( { ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null; echo "rc=$?"; } | tr '\n' ' ')"
+	echo "theirs-start $(adl start)"
+	echo "theirs-status $(adl status)"
+	echo "theirs-victim $(cat "$OUT/victim-t") $(ls -A "$ADT/xray-mosdns" | wc -l | tr -d ' ')"
+	chown 0 "$ADT/xray-mosdns"; find "$ADT/xray-mosdns" -type l -exec rm -f {} +
+	chmod 777 "$ADT"
+	echo "open-update $(adl update)"
+	chmod 755 "$ADT"; chmod 775 "$ADT/xray-mosdns"
+	echo "groupw-update $(adl update)"
+	chmod 1777 "$ADT"; chmod 755 "$ADT/xray-mosdns"
+	echo "sticky-update $(adl update)"
+	echo "victim-end $(cat "$OUT/victim-t")"
+} >> "$OUT/adlist.txt"
 echo "script adlist: done"
 
 echo "catalog-tmp-left $(ls /tmp/xray-mosdns-adlist-catalog.*.json 2>/dev/null | wc -l)" >> "$OUT/adlist.txt"

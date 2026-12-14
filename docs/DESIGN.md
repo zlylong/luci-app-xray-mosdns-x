@@ -117,7 +117,7 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
   参数由调用者随意给（带会话的调用不能设环境变量），所以这些脚本只接受页面用得到的动作和参数：
   `check-connect.sh` 只认四个检测名，`latency.sh` 只测 UCI 里的节点，`update.sh` 只有在线更新；
   会运行或写入调用者指定文件的入口（`update-local.sh`、测试用的转换）不在 ACL 里。写权限还能往
-  `/tmp/xray-mosdns-import.txt` 写一个可执行文件，所以 Xray / mosdns-x 的程序路径落在 /tmp、/var、/run、/dev
+  `/var/run/xray-mosdns-import.txt`（导入节点用）写一个可执行文件，所以 Xray / mosdns-x 的程序路径落在 /tmp、/var、/run、/dev
   下时，服务、生成器、更新和查询脚本都不运行它
 
 ## 目录结构

@@ -68,12 +68,17 @@ active() {
 # mosdns appends to its log (every query, with the query log on) and never
 # rotates it; /tmp is RAM
 trim_log() {
-	[ -f "$LOG" ] || return 0
+	# only root's own file (the start script makes it so): not one another
+	# user put there first
+	[ -f "$LOG" ] && [ ! -L "$LOG" ] && [ "$(ls -ldn "$LOG" | awk '{print $3}')" = 0 ] || return 0
 	max=${QUERY_LOG_MAX:-$LOG_MAX}
 	[ "$(wc -c < "$LOG")" -gt "$max" ] || return 0
-	# the newer half, from its first whole line; in place, mosdns keeps writing to the file
-	tail -c $((max / 2)) "$LOG" 2>/dev/null | sed 1d > "$LOG.trim" && cat "$LOG.trim" > "$LOG"
-	rm -f "$LOG.trim"
+	# the newer half, from its first whole line, through a copy mktemp makes
+	# (a fixed name in /tmp could be someone else's); in place, mosdns keeps
+	# writing to the file
+	t=$(mktemp "${TMPDIR:-/tmp}/xray-mosdns-trim.XXXXXX") || return 0
+	tail -c $((max / 2)) "$LOG" 2>/dev/null | sed 1d > "$t" && cat "$t" > "$LOG"
+	rm -f "$t"
 }
 
 # $1 = port: a TCP socket is listening on it (IPv4 or IPv6)

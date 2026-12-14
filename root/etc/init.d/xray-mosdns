@@ -42,6 +42,24 @@ set_error() {
 	printf '%s\n' "$msg" > "$ERR"
 }
 
+# $1 = a log in /tmp, which is everyone's: one someone else made first
+# (another user's, a link, not a plain file) is removed, and a new one made
+# where nobody can have put a name in between (noclobber: O_EXCL); then
+# it is root's alone. False when the name stays taken.
+own_log() {
+	for _ in 1 2 3; do
+		if [ -L "$1" ] || { [ -e "$1" ] && { [ ! -f "$1" ] || [ "$(ls -ldn "$1" | awk '{print $3}')" != 0 ]; }; }; then
+			rm -rf "$1"
+		fi
+		[ -e "$1" ] || ( set -C; : > "$1" ) 2>/dev/null
+		if [ -f "$1" ] && [ ! -L "$1" ] && [ "$(ls -ldn "$1" | awk '{print $3}')" = 0 ]; then
+			chmod 600 "$1"
+			return 0
+		fi
+	done
+	return 1
+}
+
 # $1 = a program's path. Refused when it leads into /tmp, /var, /run or
 # /dev, or is not a plain absolute path: it runs as root, and files there
 # can be made by others (the LuCI file API, for one, may write an
@@ -120,8 +138,7 @@ start_service() {
 	mkdir -p "$OUT"
 	chmod 700 "$OUT"
 	chmod 600 /etc/config/xray-mosdns 2>/dev/null
-	[ -e "$MOSDNS_LOG" ] || : > "$MOSDNS_LOG"
-	chmod 600 "$MOSDNS_LOG"
+	own_log "$MOSDNS_LOG" || set_error "查询日志 $MOSDNS_LOG 被其他用户占用，无法建立 root 自己的文件"
 
 	bad=""
 	broken=""

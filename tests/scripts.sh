@@ -162,6 +162,8 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 	echo "cc-curl-before-good $([ -e "$NEG/curl-ran" ] && echo ran || echo none)"
 	neg cc-good    "$LX/check-connect.sh" aliyun
 	echo "cc-curl-good $(cat "$NEG/curl-ran" 2>/dev/null)"
+	neg imp-other  "$LX/import-links.sh" /etc/passwd
+	neg imp-extra  "$LX/import-links.sh" /var/run/xray-mosdns-import.txt /etc/passwd
 	neg upd-file   "$LX/update.sh" xray-file "$NEG/curl.conf"
 	neg upd-mfile  "$LX/update.sh" mosdns-file "$NEG/curl.conf"
 	neg upd-gdir   "$LX/update.sh" geo-dir "$NEG"
@@ -171,7 +173,7 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 	neg ad-convert ucode -L "$REPO/root/usr/share/ucode" "$LX/adlist.uc" convert "$NEG/curl.conf" "$NEG/c1" "$NEG/c2" "$NEG/c3" "$NEG/c4"
 	echo "ad-convert-wrote $(ls "$NEG" | grep -c '^c[1-4]$')"
 	# a program path into /tmp (where the LuCI file API may write an executable file)
-	uci set xray-mosdns.global.xray_bin='/tmp/xray-mosdns-import.txt'
+	uci set xray-mosdns.global.xray_bin='/var/run/xray-mosdns-import.txt'
 	uci commit xray-mosdns
 	neg bin-versions "$LX/update.sh" versions
 	neg bin-xray     "$LX/update.sh" xray
@@ -188,6 +190,48 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 	echo "gen-bin-env $([ -e "$NEG/gen/runtime.env" ] && echo written || echo none)"
 	echo "neg-written $([ -e "$NEG/written" ] && echo yes || echo no)"
 } > "$OUT/neg.txt" 2>&1
+
+# Names in /tmp (or a shared directory) someone else made first: the query
+# log is made root's own, the trim uses a copy of its own, pruning leaves
+# other users' files alone, and blocklists in a directory others can change
+# are left out of mosdns.
+OWN="$NEG/own"; mkdir -p "$OWN/tt"
+eval "$(sed -n '/^own_log()/,/^}/p' "$REPO/root/etc/init.d/xray-mosdns")"
+eval "$(sed -n '/^trim_log()/,/^}/p' "$LX/dns-watchdog.sh")"
+{
+	Q="$OWN/q.log"
+	echo theirs > "$Q"; chown 1000 "$Q"
+	own_log "$Q"; echo "log-theirs rc=$? $(ls -ln "$Q" | awk '{print $1, $3}') size=$(wc -c < "$Q" | tr -d ' ')"
+	rm -f "$Q"; echo victim > "$OWN/victim"; ln -s "$OWN/victim" "$Q"
+	own_log "$Q"; echo "log-link rc=$? $([ -L "$Q" ] && echo link || echo file) $(cat "$OWN/victim")"
+	echo keep > "$Q"; chmod 644 "$Q"
+	own_log "$Q"; echo "log-ours rc=$? $(ls -ln "$Q" | awk '{print $1}') $(cat "$Q")"
+	LOG="$OWN/t.log"; LOG_MAX=200; QUERY_LOG_MAX=
+	i=0; while [ $i -lt 40 ]; do echo "query line $i"; i=$((i + 1)); done > "$LOG"
+	chown 1000 "$LOG"
+	TMPDIR="$OWN/tt" trim_log; echo "trim-theirs $(wc -c < "$LOG" | tr -d ' ')"
+	chown 0 "$LOG"
+	TMPDIR="$OWN/tt" trim_log; echo "trim-ours $(wc -c < "$LOG" | tr -d ' ') $(tail -n 1 "$LOG") left=$(ls -A "$OWN/tt" | wc -l | tr -d ' ')"
+	echo "2000-01-01T00:00:00 old line" > "$OWN/p.log"; chown 1000 "$OWN/p.log"
+	echo "prune-theirs $(LOGS_FILES="$OWN/p.log" LOGS_DAYS=30 LOGS_NOW=1763730000 "$LX/logs.uc" prune) $(cat "$OWN/p.log")"
+	# the generator and a shared blocklist directory: others may write to it (no
+	# sticky bit), then not
+	mkdir -p "$OWN/share" "$OWN/conf"
+	sed "s#option dir '/tmp/xm-adlists'#option dir '$OWN/share'#" "$REPO/tests/fixtures/groups/xray-mosdns" > "$OWN/conf/xray-mosdns"
+	for m in 777 755; do
+		chmod $m "$OWN/share"; mkdir -p "$OWN/gen$m"
+		out=$(ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+			-o "$OWN/gen$m" -c "$OWN/conf" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n 2>&1); nrc=$?
+		echo "gen-share$m rc=$nrc lists=$(grep -c "$OWN/share/xray-mosdns/block.txt" "$OWN/gen$m/mosdns.yaml") $(printf '%s' "$out" | grep -o 'adblock.dir: .*not used')"
+	done
+	# xray_mosdns.util's dir_unsafe on its own
+	mkdir -p "$OWN/d/sticky/sub" "$OWN/d/open/sub" "$OWN/d/theirs" "$OWN/d/gw"
+	chmod 1777 "$OWN/d/sticky"; chmod 777 "$OWN/d/open"; chown 1000 "$OWN/d/theirs"; chmod 775 "$OWN/d/gw"
+	ln -s "$OWN/d/open" "$OWN/d/link"
+	for p in sticky/sub sticky/new open/sub theirs theirs/new gw link/sub; do
+		echo "dir-$p $(ucode -L "$REPO/root/usr/share/ucode" -e "import { dir_unsafe } from 'xray_mosdns.util'; print(dir_unsafe('$OWN/d/$p') ?? 'ok')")"
+	done
+} > "$OUT/own.txt" 2>&1
 
 # jstr on its own, with every character that needs escaping
 eval "$(grep '^jstr()' "$REPO/root/usr/share/xray-mosdns/update-lib.sh")"

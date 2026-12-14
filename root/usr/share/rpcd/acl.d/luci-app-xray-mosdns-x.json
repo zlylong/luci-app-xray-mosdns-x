@@ -37,7 +37,7 @@
 				"xray-mosdns"
 			],
 			"file": {
-				"/tmp/xray-mosdns-import.txt": [
+				"/var/run/xray-mosdns-import.txt": [
 					"write"
 				],
 				"/usr/libexec/xray-mosdns/import-links.sh": [

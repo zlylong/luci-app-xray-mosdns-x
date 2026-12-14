@@ -116,7 +116,10 @@ function cmd_prune() {
 		: map(LOGS, f => (f[0] == '/tmp/mosdns-x.log') ? [ f[0], mosdns_max() ] : f);
 	let out = {};
 	for (let f in files) {
-		if (fs.lstat(f[0])?.type != 'file')
+		// root's own files only: /tmp is everyone's, and one another user
+		// made first is not rewritten (nor read) as root
+		const st = fs.lstat(f[0]);
+		if (st?.type != 'file' || st.uid != 0)
 			continue;
 		const text = fs.readfile(f[0]);
 		if (text == null)

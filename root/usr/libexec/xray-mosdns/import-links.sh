@@ -1,12 +1,17 @@
 #!/bin/sh
 # Import proxy share links (vless / vmess / trojan / shadowsocks) into UCI nodes.
 # Imported nodes are created DISABLED; select one in the Nodes page afterwards.
-# Usage: import-links.sh <file-with-one-link-per-line>
-LUCI_FILE=/tmp/xray-mosdns-import.txt	# where the Nodes page puts the pasted links
+# Usage: import-links.sh [/var/run/xray-mosdns-import.txt]
+# Reads the file the Nodes page writes, one link per line, and no other:
+# rpcd runs this as root with whatever arguments it is given. In /var/run
+# (root's), not /tmp, where anyone could make the name first and so read
+# what the page writes into it.
+LUCI_FILE=/var/run/xray-mosdns-import.txt
 FILE="${1:-$LUCI_FILE}"
 CFG=xray-mosdns
 
-[ -f "$FILE" ] || { printf '{"ok":false,"error":"file not found"}\n'; exit 1; }
+[ "$FILE" = "$LUCI_FILE" ] && [ $# -le 1 ] || { printf '{"ok":false,"error":"links are read from %s only"}\n' "$LUCI_FILE"; exit 1; }
+[ -f "$FILE" ] && [ ! -L "$FILE" ] || { printf '{"ok":false,"error":"file not found"}\n'; exit 1; }
 
 # links and decoded vmess payloads carry credentials: private temp file,
 # removed on any exit, and the page's paste file with it

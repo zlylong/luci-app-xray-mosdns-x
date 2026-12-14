@@ -7,7 +7,7 @@
 'use strict';
 
 import { cursor } from 'uci';
-import { fail, note, bool, str, port, list, words, ipver, uniq_list, bin_unsafe } from 'xray_mosdns.util';
+import { fail, note, bool, str, port, list, words, ipver, uniq_list, bin_unsafe, dir_unsafe } from 'xray_mosdns.util';
 
 const CFG = 'xray-mosdns';
 
@@ -401,6 +401,14 @@ export function load(confdir) {
 		dir: ad_dir,
 		lists: length(filter(sections(all, 'adlist'), s => bool(s.enabled, true) && str(s.url, null) != null)),
 	};
+	// a shared directory others can change is not used (adlist.uc does not
+	// write there either): mosdns goes without the lists rather than not
+	// starting for want of them
+	const unsafe = (cfg.adblock.lists && index(ad_dir, '/etc/xray-mosdns') != 0) ? dir_unsafe(ad_dir) : null;
+	if (unsafe) {
+		note(`adblock.dir: ${unsafe}; the blocklists are not used`);
+		cfg.adblock.lists = 0;
+	}
 
 	// per-device routing, keyed by MAC address
 	for (let s in sections(all, 'device')) {

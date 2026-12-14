@@ -1,7 +1,7 @@
 // luci-app-xray-mosdns-x - shared helpers
 'use strict';
 
-import { realpath } from 'fs';
+import { realpath, lstat } from 'fs';
 
 export function fail(msg) {
 	warn(`ERROR: ${msg}\n`);
@@ -183,4 +183,35 @@ export function bin_unsafe(p) {
 		if (x && match(x, /^\/(tmp|var|run|dev|proc|sys)\//))
 			return true;
 	return false;
+};
+
+// Why root should not write in the directory path (which need not be there
+// yet), or null. Others must not be able to put a link or a file of theirs
+// where root writes: each directory on the way (links followed) has to be
+// root's, and one that others may write to needs the sticky bit (then only
+// an entry's owner can rename or remove it); the directory itself, when
+// there, has to be root's and nobody else's to write to.
+export function dir_unsafe(path) {
+	const parts = filter(split(path, '/'), length);
+	// the part that is there, its links resolved
+	let real = null, whole = false;
+	for (let i = length(parts); i >= 0 && real == null; i--) {
+		real = realpath('/' + join('/', slice(parts, 0, i)));
+		whole = (real != null && i == length(parts));
+	}
+	if (real == null)
+		return `${path}: no such place`;
+	const rp = filter(split(real, '/'), length);
+	for (let i = 0; i <= length(rp); i++) {
+		const d = '/' + join('/', slice(rp, 0, i));
+		const st = lstat(d);
+		if (st?.type != 'directory')
+			return `${d} is not a directory`;
+		if (st.uid != 0)
+			return `${d} belongs to another user`;
+		const others = st.perm.group_write || st.perm.other_write;
+		if (others && (whole && i == length(rp) || !st.perm.sticky))
+			return `others may write to ${d}`;
+	}
+	return null;
 };
