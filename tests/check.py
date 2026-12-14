@@ -598,8 +598,8 @@ else:
     check(ng.get("cc-config") == unknown and ng.get("cc-url") == unknown and ng.get("cc-extra") == unknown
           and ng.get("cc-curl-before-good") == "none",
           f"check-connect: a curl option, a URL, an extra argument: refused, curl not run {ng}")
-    check('"name":"阿里连接"' in ng.get("cc-good", "") and ng.get("cc-curl-good", "").endswith("--url https://www.aliyun.com"),
-          f"check-connect: a known check runs, the URL after --url {ng.get('cc-good')} | {ng.get('cc-curl-good')}")
+    check('"name":"阿里连接"' in ng.get("cc-good", "") and ng.get("cc-curl-good", "").endswith("-I --url https://www.aliyun.com"),
+          f"check-connect: a known check runs, a HEAD request, the URL after --url {ng.get('cc-good')} | {ng.get('cc-curl-good')}")
     check(all('rc=1 {"ok":false,"error":"links are read from /var/run/xray-mosdns-import.txt only"}' == ng.get(k) for k in ("imp-other", "imp-extra")),
           f"import-links: only the page's file, in /var/run {ng.get('imp-other')} {ng.get('imp-extra')}")
     check(all('"error":"unknown action"' in ng.get(k, "") for k in ("upd-file", "upd-mfile", "upd-gdir")),

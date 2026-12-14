@@ -7,6 +7,9 @@
 # others check the proxy: while it runs they go through the local SOCKS
 # inbound (which always uses the main target, whatever the rules say),
 # otherwise they fall back to a direct request.
+# A HEAD request: the response headers are the answer, so the time shown is
+# how long they took, and a slow link does not run out the 12 s on a page
+# body nobody reads.
 CFG=xray-mosdns
 WAY=
 case "${1:-}" in
@@ -32,10 +35,10 @@ if [ "$WAY" != "direct" ] && ps w 2>/dev/null | grep -v grep | grep -qF "$XRAY r
 fi
 
 if [ "$VIA" = "proxy" ]; then
-	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 \
+	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 -I \
 		-x "socks5h://127.0.0.1:$SOCKS_PORT" --url "$URL" 2>/dev/null)
 else
-	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 --url "$URL" 2>/dev/null)
+	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 -I --url "$URL" 2>/dev/null)
 fi
 
 CODE=$(printf '%s' "$OUT" | awk '{print $1}')
