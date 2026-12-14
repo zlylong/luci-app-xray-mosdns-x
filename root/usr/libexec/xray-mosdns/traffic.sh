@@ -12,6 +12,16 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 
+// a program in /tmp, /var, /run or /dev (as xray_mosdns.util's bin_unsafe)
+function unsafe_bin(p) {
+	if (match(`${p}/`, /\/\.\.?\//))
+		return true;
+	for (let x in [ p, fs.realpath(p) ])
+		if (x && match(x, /^\/(tmp|var|run|dev|proc|sys)\//))
+			return true;
+	return false;
+}
+
 function done(nodes, error) {
 	print(sprintf('%J\n', { nodes, error }));
 	exit(0);
@@ -28,8 +38,9 @@ for (let l in split(fs.readfile('/var/etc/xray-mosdns/runtime.env') ?? '', '\n')
 const uci = cursor();
 let xray = getenv('XRAY') || rt.XRAY_BIN || uci.get_first('xray-mosdns', 'global', 'xray_bin') || '/usr/bin/xray';
 let port = getenv('API_PORT') || rt.API_PORT || uci.get_first('xray-mosdns', 'global', 'api_port') || '10085';
-// both go into a shell command
-if (!match(xray, /^[A-Za-z0-9_.\/-]+$/))
+// both go into a shell command; a program in /tmp, /var, /run or /dev is
+// not run (the generator refuses those, runtime.env has none)
+if (!match(xray, /^[A-Za-z0-9_.\/-]+$/) || (!getenv('XRAY') && unsafe_bin(xray)))
 	xray = '/usr/bin/xray';
 if (!match(port, /^[0-9]+$/))
 	port = '10085';

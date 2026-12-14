@@ -113,6 +113,12 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
   只负责设置默认出口并开关这几行
 - **规则**：按 域名/IP/端口/协议 分流到 总节点/指定节点/节点组/直连/阻断，第一条命中的生效；
   域名规则同时决定 DNS 上游；IP 规则里的任何 `geoip:` 标签都会从 geoip.dat 提取进内核集合
+- **rpcd 调用的脚本**：页面经 rpcd 以 root 运行 `root/usr/libexec/xray-mosdns/` 里 ACL 列出的脚本。rpcd 只按路径授权，
+  参数由调用者随意给（带会话的调用不能设环境变量），所以这些脚本只接受页面用得到的动作和参数：
+  `check-connect.sh` 只认四个检测名，`latency.sh` 只测 UCI 里的节点，`update.sh` 只有在线更新；
+  会运行或写入调用者指定文件的入口（`update-local.sh`、测试用的转换）不在 ACL 里。写权限还能往
+  `/tmp/xray-mosdns-import.txt` 写一个可执行文件，所以 Xray / mosdns-x 的程序路径落在 /tmp、/var、/run、/dev
+  下时，服务、生成器、更新和查询脚本都不运行它
 
 ## 目录结构
 
@@ -124,6 +130,7 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
 │   ├── gen-config.uc                         生成器入口：xray.json / mosdns.yaml / nft.rules
 │   ├── fw.sh                                 nftables 加载 + 策略路由 apply/clear/status，透明代理撤出/恢复
 │   ├── switch.sh                             把检查过的新一套生成文件换上：要么全部换上，要么整套恢复旧的
+│   ├── update-lib.sh                         update.sh 和 update-local.sh 共用的下载、校验、备份、替换
 │   ├── xray-rules.sh                         把新的分流规则通过 API 换进正在运行的 Xray（不重启）
 │   ├── rule-files.sh                         把规则的域名文件原地改写到 mosdns-x 读取的目录（自动重载）
 │   └── dnsmasq.sh                            仅用于还原 ≤0.8 版本改写过的 dnsmasq 配置
@@ -131,12 +138,15 @@ LAN 客户端 :53 ──nft redirect──► mosdns-x :5335
 │   ├── config.uc                             UCI → 规范化配置 + 分流计划
 │   ├── xray.uc  mosdns.uc  nft.uc            三个后端，各自返回对象/文本
 │   ├── geoip.uc                              从 geoip.dat 提取大陆网段（带缓存）
+│   ├── adconvert.uc                          把拦截列表的行转换成 mosdns 规则（adlist.uc 用，测试经 tests/adconvert.uc 调用）
 │   └── util.uc                               校验、YAML 输出等
 ├── root/usr/libexec/xray-mosdns/             状态、流量、测速、更新、导入等辅助脚本
 │   ├── groups.uc                             节点组：查询当前出口、锁定、看护进程
 │   ├── upnp.uc                               把路由器的 UPnP 端口映射写进内核集合（UPnP 映射直连）
 │   ├── geoview.uc                            geo 数据查询：tags / lookup / list / dump
 │   ├── adlist.uc                             拦截列表：下载、转换为 mosdns 域名文件、定时更新
+│   ├── update.sh                             “更新”页：从各项目的 GitHub 发布下载 Xray、mosdns-x、geo 数据
+│   ├── update-local.sh                       完整包的 install.sh 用：从本地文件安装（不在 rpcd ACL 里）
 │   ├── info.sh                               只读查询（节点组出口、拦截列表状态、版本）：只有只读权限的
 │   │                                         LuCI 用户也能打开页面，改动类命令仍需写权限
 │   └── dns-watchdog.sh                       DNS 看门狗：mosdns 不应答时把 LAN 解析交还 dnsmasq；也看护 Xray
@@ -201,8 +211,9 @@ xray run -test -c /tmp/xm-test/chnroute/xray.json
   apk 只从中取本机缺少的包，已装的不动
 - Xray、mosdns-x：`bundle/components` 里固定的版本，下载后与其中记的 SHA-256 比对。换版本时改这个文件
 - geo 数据：打包当天的最新版，与同时发布的 `.sha256sum` 比对
-- Xray、mosdns-x、geo 数据由 `update.sh xray-file / mosdns-file / geo-dir` 安装，和“更新”页走同一套
-  校验、备份、替换的代码，只是文件来自本地
+- Xray、mosdns-x、geo 数据由 `update-local.sh xray-file / mosdns-file / geo-dir` 安装，和“更新”页的
+  `update.sh` 共用 `update-lib.sh` 里校验、备份、替换的代码，只是文件来自本地。`update-local.sh`
+  会运行所给归档里的程序，所以不在 rpcd ACL 里，只能由 root 在命令行运行
 
 ## 编译
 

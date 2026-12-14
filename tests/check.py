@@ -559,6 +559,16 @@ else:
     print("adlist swap: no output from tests/runtime.sh, skipped")
     check(not strict, "adlist swap: no output from tests/runtime.sh")
 
+# ------------------------------------------------------------------ rpcd ACL
+# what rpcd runs as root for this plugin's users: each script takes only the
+# arguments its page sends (see DESIGN.md); nothing that runs or writes a
+# file it is given
+acl = json.load(open("root/usr/share/rpcd/acl.d/luci-app-xray-mosdns-x.json"))["luci-app-xray-mosdns-x"]
+ex = lambda g: sorted(p.rsplit("/", 1)[1] for p, m in acl[g]["file"].items() if "exec" in m)
+check(ex("read") == ["check-connect.sh", "geoview.uc", "info.sh", "latency.sh", "log.sh", "querylog.uc", "status.sh", "traffic.sh"]
+      and ex("write") == ["adlist.uc", "groups.uc", "import-links.sh", "update.sh", "xray-mosdns"],
+      f"rpcd ACL: the scripts it may run, update-local.sh not among them {ex('read')} {ex('write')}")
+
 # ------------------------------------------------------------------ helper scripts (tests/scripts.sh)
 sd = f"{out}/scripts"
 if not os.path.isdir(sd):
@@ -569,14 +579,39 @@ else:
         return json.load(open(f"{sd}/{name}.json"))
 
     port = int(open(f"{sd}/port").read())
-    r = res("lat-target")
-    check(r.get("ok") is True and r.get("via") == "tcp" and r.get("target") == f"127.0.0.1:{port}"
-          and isinstance(r.get("ms"), (int, float)) and 0 <= r["ms"] < 2000, f"latency --target: {r}")
     r = res("lat-node")
     check(r.get("ok") is True and r.get("section") == "n1" and r.get("type") == "vless" and r.get("via") == "tcp"
           and r.get("target") == f"127.0.0.1:{port}", f"latency of a node: {r}")
     check(res("lat-missing") == {"ok": False, "section": "nosuch", "error": "node not found"}, "latency: unknown node")
-    check(res("lat-bad") == {"ok": False, "error": "bad target"}, "latency: target without a port")
+    nf = lambda s: {"ok": False, "section": s, "error": "node not found"}
+    check(res("lat-target") == nf("--target") and res("lat-notnode") == nf("dns") and res("lat-extra") == nf("n1"),
+          f"latency: only a node's address, no --target, no other section, nothing more: "
+          f"{res('lat-target')} {res('lat-notnode')} {res('lat-extra')}")
+
+    ng = {}
+    for line in open(f"{sd}/neg.txt").read().splitlines():
+        k, _, v = line.partition(" ")
+        ng[k] = v
+    unknown = 'rc=0 {"ok":false,"error":"unknown check"}'
+    check(ng.get("cc-config") == unknown and ng.get("cc-url") == unknown and ng.get("cc-extra") == unknown
+          and ng.get("cc-curl-before-good") == "none",
+          f"check-connect: a curl option, a URL, an extra argument: refused, curl not run {ng}")
+    check('"name":"阿里连接"' in ng.get("cc-good", "") and ng.get("cc-curl-good", "").endswith("--url https://www.aliyun.com"),
+          f"check-connect: a known check runs, the URL after --url {ng.get('cc-good')} | {ng.get('cc-curl-good')}")
+    check(all('"error":"unknown action"' in ng.get(k, "") for k in ("upd-file", "upd-mfile", "upd-gdir")),
+          f"update.sh: installs from local files are not its actions (update-local.sh, not in the ACL) "
+          f"{ng.get('upd-file')} {ng.get('upd-mfile')} {ng.get('upd-gdir')}")
+    check('"error":"too many arguments"' in ng.get("upd-extra", "") and '"error":"bad release name"' in ng.get("upd-tag", "")
+          and '"error":"bad release name"' in ng.get("upd-dots", ""),
+          f"update.sh: extra arguments, a release name with a path in it {ng.get('upd-extra')} {ng.get('upd-tag')} {ng.get('upd-dots')}")
+    check(ng.get("ad-convert", "").startswith("rc=1 usage:") and ng.get("ad-convert-wrote") == "0",
+          f"adlist.uc: no convert command (the tests use tests/adconvert.uc) {ng.get('ad-convert')} {ng.get('ad-convert-wrote')}")
+    check(all("a program in /tmp, /var, /run or /dev is not run" in ng.get(k, "") for k in ("bin-versions", "bin-xray", "bin-dotdot"))
+          and ng.get("neg-written") == "no",
+          f"update.sh: an xray_bin in /tmp (also by ..) is not run {ng.get('bin-versions')} {ng.get('bin-xray')} {ng.get('bin-dotdot')}")
+    check(ng.get("gen-bin", "").startswith("rc=1 ") and "a program in /tmp, /var, /run or /dev is not run" in ng.get("gen-bin", "")
+          and ng.get("gen-bin-env") == "none",
+          f"generator: an xray_bin in /var is refused {ng.get('gen-bin')} {ng.get('gen-bin-env')}")
 
     t = res("traffic")
     check(t == {"nodes": [{"tag": "b.node", "uplink": 5000, "downlink": 0, "total": 5000},
@@ -1014,6 +1049,9 @@ else:
           and up.get("old-still-running") == "yes" and up.get("leftovers") == "0",
           f"update xray: replaces a running binary by rename, nothing left over {up}")
     check("another update is running" in up.get("locked", ""), "update: one at a time")
+    check(up.get("tmp-left") == "0 drwx------" and up.get("tmp-after-killed") == "0",
+          f"update: each run's downloads in a directory of its own, removed after; one a killed run left, cleared by the next "
+          f"{up.get('tmp-left')} {up.get('tmp-after-killed')}")
     check('"ok":true' in up.get("file-xray", "") and up.get("file-xray-after") == "Xray 99.0.0 (new)",
           f"update xray-file: installs from an archive already here {up.get('file-xray')}")
     check("no such file" in up.get("file-xray-missing", "") and "no mosdns binary" in up.get("file-mosdns-none", ""),

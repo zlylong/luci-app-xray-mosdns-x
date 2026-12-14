@@ -2,7 +2,9 @@
 // luci-app-xray-mosdns-x - node latency test
 //
 //   latency.sh <uci-section>       test a configured node
-//   latency.sh --target host:port  test any address
+//
+// Only nodes: rpcd lets anyone with read access to this plugin call it,
+// with any arguments, and it is not for probing other addresses.
 //
 // Prints {"ok":true,"section":...,"type":...,"target":"ip:port","via":"tcp|icmp","ms":N}
 // or {"ok":false,...,"error":"..."}. The time is that of a TCP handshake with
@@ -70,24 +72,13 @@ function ping_ms(ip) {
 	return m ? +m[1] : null;
 }
 
-let section = '', ntype = '', host, port;
-
-if (ARGV[0] == '--target') {
-	const m = match(ARGV[1] ?? '', /^(.*):([^:]*)$/);
-	if (!m || m[1] == '')
-		done({ ok: false, error: 'bad target' });
-	host = m[1];
-	port = m[2];
-}
-else {
-	section = ARGV[0] ?? '';
-	const uci = cursor();
-	host = (section != '') ? uci.get('xray-mosdns', section, 'address') : null;
-	if (!host)
-		done({ ok: false, section, error: 'node not found' });
-	port = uci.get('xray-mosdns', section, 'port') ?? '443';
-	ntype = uci.get('xray-mosdns', section, 'type') ?? '';
-}
+const section = ARGV[0] ?? '';
+const uci = cursor();
+let host = (section != '' && uci.get('xray-mosdns', section) == 'node') ? uci.get('xray-mosdns', section, 'address') : null;
+if (!host || length(ARGV) > 1)
+	done({ ok: false, section, error: 'node not found' });
+let port = uci.get('xray-mosdns', section, 'port') ?? '443';
+const ntype = uci.get('xray-mosdns', section, 'type') ?? '';
 
 const bracketed = match(host, /^\[(.*)\]$/);
 if (bracketed)

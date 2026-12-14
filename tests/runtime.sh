@@ -22,6 +22,7 @@
 REPO=${1:-.}; OUT=${2:-/tmp/xm-test}/runtime
 FW="$REPO/root/usr/share/xray-mosdns/fw.sh"
 UPD="$REPO/root/usr/libexec/xray-mosdns/update.sh"
+UPDL="$REPO/root/usr/libexec/xray-mosdns/update-local.sh"
 CONF=/etc/config/xray-mosdns
 if [ -e /usr/libexec/xray-mosdns/update.sh ]; then
 	echo "runtime: the package is installed here; run this in a test rootfs" >&2
@@ -395,6 +396,7 @@ cp "$F/xray-new" "\$d/xray"
 EOF
 chmod +x "$OUT/bin/curl" "$OUT/bin/unzip"
 upd() { env UPD_TEST_DIR="$ROOT" TMPDIR="$U/tmp" sh "$UPD" "$@"; }
+updl() { env UPD_TEST_DIR="$ROOT" TMPDIR="$U/tmp" sh "$UPDL" "$@"; }
 {
 	echo "geo-good $(upd geo)"
 	cp "$ROOT/usr/share/v2ray/geoip.dat" "$U/ip.before"
@@ -408,7 +410,12 @@ upd() { env UPD_TEST_DIR="$ROOT" TMPDIR="$U/tmp" sh "$UPD" "$@"; }
 	echo "old-still-running $(kill -0 "$running" 2>/dev/null && echo yes || echo no)"
 	echo "leftovers $(ls "$ROOT/usr/bin" | grep -c '\.new\.')"
 	kill "$running" 2>/dev/null
-	exec 9>"$U/tmp/xray-mosdns-update.lock"; flock -n 9
+	echo "tmp-left $(ls "$U/tmp/xray-mosdns-update" | grep -c '^run\.') $(ls -ld "$U/tmp/xray-mosdns-update" | cut -c1-10)"
+	# a run killed on the way leaves its directory: the next one clears it
+	mkdir "$U/tmp/xray-mosdns-update/run.killed"
+	upd geo >/dev/null
+	echo "tmp-after-killed $(ls "$U/tmp/xray-mosdns-update" | grep -c '^run\.')"
+	exec 9>"$U/tmp/xray-mosdns-update/lock"; flock -n 9
 	echo "locked $(upd geo)"
 	exec 9>&-
 	for i in 1 2 3 4; do sleep 1; upd geo >/dev/null; upd xray >/dev/null; done
@@ -419,14 +426,14 @@ upd() { env UPD_TEST_DIR="$ROOT" TMPDIR="$U/tmp" sh "$UPD" "$@"; }
 	echo "mode-geo $(ls -l "$ROOT/usr/share/v2ray/geosite.dat" | cut -c1-10)"
 	# the same installs from files already here (the full bundle's install.sh)
 	printf '#!/bin/sh\n[ "$1" = version ] && echo "Xray 1.0.0 (old)"\nexit 0\n' > "$ROOT/usr/bin/xray"
-	echo "file-xray $(upd xray-file "$F/xray.zip")"
+	echo "file-xray $(updl xray-file "$F/xray.zip")"
 	echo "file-xray-after $("$ROOT/usr/bin/xray" version)"
-	echo "file-xray-missing $(upd xray-file "$F/nothing.zip")"
-	echo "file-mosdns-none $(upd mosdns-file "$F/xray.zip")"
+	echo "file-xray-missing $(updl xray-file "$F/nothing.zip")"
+	echo "file-mosdns-none $(updl mosdns-file "$F/xray.zip")"
 	echo OLD > "$ROOT/usr/share/v2ray/geosite.dat"
-	echo "file-geo $(upd geo-dir "$F" bundle-7)"
+	echo "file-geo $(updl geo-dir "$F" bundle-7)"
 	echo "file-geo-after $(cmp -s "$F/geosite.dat" "$ROOT/usr/share/v2ray/geosite.dat" && echo same) $(upd versions | grep -o '"geo_version":"[^"]*"')"
-	echo "file-geo-none $(upd geo-dir "$U/tmp")"
+	echo "file-geo-none $(updl geo-dir "$U/tmp")"
 } > "$OUT/update.txt" 2>&1
 echo "script update: done"
 
@@ -445,7 +452,7 @@ echo old > "$AD/l1.block"; echo old > "$AD/l1.allow"; echo old > "$AD/block.txt"
 echo old > "$AD/gone1.block"; echo old > "$AD/gone1.allow"
 printf '{"lists":{"l1":{"name":"l1","rules":1},"gone1":{"name":"gone1","rules":1}},"total":2}' > "$AD/state.json"
 printf "config adblock\n\toption dir '%s'\nconfig adlist 'l1'\n\toption url 'https://lists.test/list1.txt'\n" "$AD" > "$CONF"
-adl() { ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" "$@" 2>&1; }
+adl() { ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" "$@" 2>&1; }
 same() { cmp -s "$1" "$2" && echo yes || echo no; }
 {
 	# an update writes into the subdirectory and leaves the top alone: a
@@ -537,7 +544,7 @@ same() { cmp -s "$1" "$2" && echo yes || echo no; }
 	mv "$OUT/l1a.saved" "$ADS/l1.allow"
 	# one that cannot be made: said on stderr
 	mv "$ADS/allow.txt" "$OUT/allow.saved"; mkdir "$ADS/allow.txt"
-	echo "ensure4 $(ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
+	echo "ensure4 $(ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
 	rmdir "$ADS/allow.txt"; mv "$OUT/allow.saved" "$ADS/allow.txt"
 	# cut short (a size that is not the lists' sum): made again
 	head -c 5 "$OUT/merged.expected" > "$ADS/block.txt"
@@ -547,12 +554,12 @@ same() { cmp -s "$1" "$2" && echo yes || echo no; }
 	mkdir -p "$OUT/badcat2"
 	printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */.block.tmp) head -c 3 "$a"; exit 1 ;; esac; done\nexec busybox cat "$@"\n' > "$OUT/badcat2/cat"
 	chmod +x "$OUT/badcat2/cat"; : > "$ADS/block.txt"
-	echo "ensure6 $(PATH="$OUT/badcat2:$PATH" ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
+	echo "ensure6 $(PATH="$OUT/badcat2:$PATH" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
 	adl ensure >/dev/null
 	# the lock cannot be taken at all (not an update running): said on stderr
 	L=/var/run/xray-mosdns-adlist.lock
 	mv "$L" "$OUT/lock.saved"; mkdir "$L"; : > "$ADS/block.txt"
-	echo "ensure7 $(ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
+	echo "ensure7 $(ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
 	rmdir "$L"; mv "$OUT/lock.saved" "$L"
 	adl ensure >/dev/null
 	# a short holder of the lock (a catalogue sync, a move): waited for, then made
@@ -670,7 +677,7 @@ exec 7>"$LOCKF"; flock -x 7
 	echo "locked-top $(ls -A "$AD3" | tr '\n' ' ')"
 	echo "locked-update $(adl update)"
 	echo "locked-status $(adl status | grep -o '"running": [a-z]*')"
-	echo "locked-ensure $(ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
+	echo "locked-ensure $(ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" ensure 2>&1 >/dev/null)"
 	echo "locked-standins $(ls -A "$AD3S" | tr '\n' ' ') block $(wc -c < "$AD3S/block.txt") allow $(cat "$AD3S/allow.txt")"
 	# the catalogue sync rewrites what an update writes: not now
 	printf '{"lists":{"l1":{"name":"l1","catalog":"keep"}}}' > "$AD3S/state.json"; cp "$AD3S/state.json" "$OUT/state3.before"
@@ -678,7 +685,7 @@ exec 7>"$LOCKF"; flock -x 7
 	echo "locked-catalog-state $(same "$OUT/state3.before" "$AD3S/state.json")"
 	# a sync that downloaded the catalogue and waits for the lock; meanwhile
 	# an update writes a newer one (two lists): that one is used
-	REGISTRY_OK=1 ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" catalog-sync > "$OUT/catalog-newer.json" 2>&1 7>&- & cs=$!
+	REGISTRY_OK=1 ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" catalog-sync > "$OUT/catalog-newer.json" 2>&1 7>&- & cs=$!
 	sleep 2
 	mkdir -p /etc/xray-mosdns
 	printf '{"updated":4102444800,"groups":[],"filters":[{"id":7,"url":"https://lists.test/f7.txt","name":"F"},{"id":8,"url":"https://lists.test/f8.txt","name":"G"}]}' \
@@ -689,7 +696,7 @@ wait "$cs"
 echo "catalog-newer $(cat "$OUT/catalog-newer.json")" >> "$OUT/adlist.txt"
 # A slow download (started first, done last) does not put its older
 # catalogue over the one an update fetched meanwhile, nor use it.
-REGISTRY_OK=1 SLOW_REGISTRY=3 ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" catalog-sync > "$OUT/catalog-slow.json" 2>&1 & cs=$!
+REGISTRY_OK=1 SLOW_REGISTRY=3 ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" catalog-sync > "$OUT/catalog-slow.json" 2>&1 & cs=$!
 sleep 1
 mkdir -p /etc/xray-mosdns
 printf '{"updated":%s,"groups":[],"filters":[{"id":7,"url":"https://lists.test/f7.txt","name":"F"},{"id":8,"url":"https://lists.test/f8.txt","name":"G"}]}' \
@@ -712,7 +719,7 @@ echo old > "$AD2/l1.block"; echo old > "$AD2/l1.allow"; echo old > "$AD2/block.t
 printf '{"lists":{"l1":{"name":"l1","rules":1}},"total":1}' > "$AD2/state.json"
 printf "config adblock\n\toption dir '%s'\nconfig adlist 'l1'\n\toption url 'https://lists.test/list1.txt'\n" "$AD2" > "$CONF"
 {
-	echo "migrate2 $(ucode "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" migrate 2>"$OUT/migrate2.err")"
+	echo "migrate2 $(ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/libexec/xray-mosdns/adlist.uc" migrate 2>"$OUT/migrate2.err")"
 	echo "migrate2-err $(cat "$OUT/migrate2.err")"
 	echo "top2 $(ls -A "$AD2" | tr '\n' ' ')"
 	echo "sub2 $(ls -A "$AD2/xray-mosdns" | tr '\n' ' ')"

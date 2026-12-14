@@ -1,6 +1,8 @@
 #!/bin/sh
 # Connectivity check for the dashboard tiles.
 # usage: check-connect.sh aliyun|google|github|youtube
+# Those four and nothing else: rpcd lets anyone with read access to this
+# plugin call it, with any arguments, and curl runs as root.
 # aliyun checks the domestic direct path, so it always goes direct. The
 # others check the proxy: while it runs they go through the local SOCKS
 # inbound (which always uses the main target, whatever the rules say),
@@ -12,8 +14,9 @@ case "${1:-}" in
 	google)  URL="https://www.google.com";  NAME="谷歌连接" ;;
 	github)  URL="https://github.com";      NAME="GitHub 连接" ;;
 	youtube) URL="https://www.youtube.com"; NAME="YouTube 连接" ;;
-	*)       URL="$1"; NAME="$1" ;;
+	*)       echo '{"ok":false,"error":"unknown check"}'; exit 0 ;;
 esac
+[ $# -eq 1 ] || { echo '{"ok":false,"error":"unknown check"}'; exit 0; }
 
 # the SOCKS port and binary in effect (runtime.env next to the running
 # config), else the configured ones
@@ -30,9 +33,9 @@ fi
 
 if [ "$VIA" = "proxy" ]; then
 	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 \
-		-x "socks5h://127.0.0.1:$SOCKS_PORT" "$URL" 2>/dev/null)
+		-x "socks5h://127.0.0.1:$SOCKS_PORT" --url "$URL" 2>/dev/null)
 else
-	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 "$URL" 2>/dev/null)
+	OUT=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 12 --url "$URL" 2>/dev/null)
 fi
 
 CODE=$(printf '%s' "$OUT" | awk '{print $1}')

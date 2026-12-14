@@ -7,7 +7,7 @@
 'use strict';
 
 import { cursor } from 'uci';
-import { fail, note, bool, str, port, list, words, ipver, uniq_list } from 'xray_mosdns.util';
+import { fail, note, bool, str, port, list, words, ipver, uniq_list, bin_unsafe } from 'xray_mosdns.util';
 
 const CFG = 'xray-mosdns';
 
@@ -191,6 +191,8 @@ export function load(confdir) {
 	for (let p in [ [ 'xray_bin', cfg.global.xray_bin ], [ 'dns.mosdns_bin', cfg.dns.mosdns_bin ] ])
 		if (!match(p[1], /^\/[A-Za-z0-9_.\/-]+$/))
 			fail(`invalid ${p[0]} '${p[1]}' (an absolute file path)`);
+		else if (bin_unsafe(p[1]))
+			fail(`${p[0]} '${p[1]}': a program in /tmp, /var, /run or /dev is not run`);
 	// values passed on to Xray and mosdns as they are: caught here, with the
 	// option's name, rather than by a daemon that then will not start
 	if (!(type(cfg.dns.query_log_size) == 'int' && cfg.dns.query_log_size >= 1 && cfg.dns.query_log_size <= 64)) {

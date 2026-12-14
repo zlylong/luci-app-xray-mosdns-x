@@ -53,10 +53,12 @@ config dns 'dns'
 	option query_log '1'
 EOF
 
-run lat-target  "$LX/latency.sh" --target "127.0.0.1:$PORT"
 run lat-node    "$LX/latency.sh" n1
 run lat-missing "$LX/latency.sh" nosuch
-run lat-bad     "$LX/latency.sh" --target nonsense
+# rpcd passes any arguments: no address but a node's is tried
+run lat-target  "$LX/latency.sh" --target "127.0.0.1:$PORT"
+run lat-notnode "$LX/latency.sh" dns
+run lat-extra   "$LX/latency.sh" n1 "127.0.0.1:$PORT"
 
 cat > "$OUT/fake-xray" <<'EOF'
 #!/bin/sh
@@ -140,8 +142,55 @@ uci set xray-mosdns.global.geo_update_day='9'
 uci commit xray-mosdns
 run cron-junk          env UPD_TEST_DIR="$CR" "$LX/update.sh" cron-install
 grep 'xray-mosdns-geo-auto' "$CR/etc/crontabs/root" > "$OUT/cron-junk.txt"
+
+# What rpcd may pass to the scripts it runs as root, beyond what the pages
+# send: refused before anything is run or written (a stand-in curl notes
+# when it is called).
+NEG="$OUT/neg"; mkdir -p "$NEG/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/curl-ran"\necho "200 0.01"\n' "$NEG" > "$NEG/bin/curl"
+chmod +x "$NEG/bin/curl"
+printf 'url = "http://127.0.0.1:1/"\noutput = "%s/written"\n' "$NEG" > "$NEG/curl.conf"
+neg() { # $1 = name, the rest = the command; its output and exit code
+	n=$1; shift
+	out=$(env PATH="$NEG/bin:$PATH" UPD_TEST_DIR="$NEG/root" TMPDIR="$NEG/tmp" "$@" 2>&1); nrc=$?
+	echo "$n rc=$nrc $(printf '%s' "$out" | tr '\n' ' ')"
+}
+{
+	neg cc-config  "$LX/check-connect.sh" "-K$NEG/curl.conf"
+	neg cc-url     "$LX/check-connect.sh" "http://127.0.0.1:1/"
+	neg cc-extra   "$LX/check-connect.sh" google "-K$NEG/curl.conf"
+	echo "cc-curl-before-good $([ -e "$NEG/curl-ran" ] && echo ran || echo none)"
+	neg cc-good    "$LX/check-connect.sh" aliyun
+	echo "cc-curl-good $(cat "$NEG/curl-ran" 2>/dev/null)"
+	neg upd-file   "$LX/update.sh" xray-file "$NEG/curl.conf"
+	neg upd-mfile  "$LX/update.sh" mosdns-file "$NEG/curl.conf"
+	neg upd-gdir   "$LX/update.sh" geo-dir "$NEG"
+	neg upd-extra  "$LX/update.sh" versions extra
+	neg upd-tag    "$LX/update.sh" geo 'v1/../../x'
+	neg upd-dots   "$LX/update.sh" geo '..'
+	neg ad-convert ucode -L "$REPO/root/usr/share/ucode" "$LX/adlist.uc" convert "$NEG/curl.conf" "$NEG/c1" "$NEG/c2" "$NEG/c3" "$NEG/c4"
+	echo "ad-convert-wrote $(ls "$NEG" | grep -c '^c[1-4]$')"
+	# a program path into /tmp (where the LuCI file API may write an executable file)
+	uci set xray-mosdns.global.xray_bin='/tmp/xray-mosdns-import.txt'
+	uci commit xray-mosdns
+	neg bin-versions "$LX/update.sh" versions
+	neg bin-xray     "$LX/update.sh" xray
+	uci set xray-mosdns.global.xray_bin='/usr/lib/../../tmp/x'
+	uci commit xray-mosdns
+	neg bin-dotdot   "$LX/update.sh" versions
+	uci set xray-mosdns.global.xray_bin='/opt/bin/xray-core'
+	uci commit xray-mosdns
+	# the generator: no runtime.env with such a program in it
+	mkdir -p "$NEG/conf" "$NEG/gen"
+	sed "s#^config global 'global'#&\n\toption xray_bin '/var/run/x'#" "$REPO/tests/fixtures/gfw/xray-mosdns" > "$NEG/conf/xray-mosdns"
+	neg gen-bin ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+		-o "$NEG/gen" -c "$NEG/conf" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
+	echo "gen-bin-env $([ -e "$NEG/gen/runtime.env" ] && echo written || echo none)"
+	echo "neg-written $([ -e "$NEG/written" ] && echo yes || echo no)"
+} > "$OUT/neg.txt" 2>&1
+
 # jstr on its own, with every character that needs escaping
-eval "$(grep '^jstr()' "$LX/update.sh")"
+eval "$(grep '^jstr()' "$REPO/root/usr/share/xray-mosdns/update-lib.sh")"
 jstr "$(printf 'quote " backslash \\ tab \t newline \n end')" > "$OUT/jstr.json"
 
 # upnp.uc on a lease file as miniupnpd 2.3.9 writes it: BT (both protocols,

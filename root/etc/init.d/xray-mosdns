@@ -42,10 +42,25 @@ set_error() {
 	printf '%s\n' "$msg" > "$ERR"
 }
 
+# $1 = a program's path. Refused when it leads into /tmp, /var, /run or
+# /dev, or is not a plain absolute path: it runs as root, and files there
+# can be made by others (the LuCI file API, for one, may write an
+# executable file to /tmp). update-lib.sh has the same.
+bin_unsafe() {
+	case "$1" in /*) ;; *) return 0 ;; esac
+	case "$1/" in */../*|*/./*) return 0 ;; esac
+	for p in "$1" "$(readlink -f "$1" 2>/dev/null)"; do
+		case "$p" in /tmp/*|/var/*|/run/*|/dev/*|/proc/*|/sys/*) return 0 ;; esac
+	done
+	return 1
+}
+
 # Things without which the service cannot work at all; prints the first
 # one missing. The TProxy check loads a throwaway rule in check mode, which
 # also works when the module is built into the kernel.
 preflight() {
+	bin_unsafe "$XRAY_BIN" && { echo "不运行 /tmp、/var、/run、/dev 下的程序：$XRAY_BIN"; return 1; }
+	bin_unsafe "$MOSDNS_BIN" && { echo "不运行 /tmp、/var、/run、/dev 下的程序：$MOSDNS_BIN"; return 1; }
 	[ -x "$XRAY_BIN" ] || { echo "找不到可执行的 Xray：$XRAY_BIN"; return 1; }
 	[ -x "$MOSDNS_BIN" ] || { echo "找不到可执行的 mosdns-x：$MOSDNS_BIN"; return 1; }
 	[ -r "$GEO_DIR/geosite.dat" ] && [ -r "$GEO_DIR/geoip.dat" ] || {

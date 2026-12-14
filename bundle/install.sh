@@ -40,10 +40,10 @@ fi || {
 	exit 1
 }
 
-U=/usr/libexec/xray-mosdns/update.sh
+U=/usr/libexec/xray-mosdns/update-local.sh
 [ -x "$U" ] || die "插件装上了，但找不到 $U"
 ug() { uci -q get "xray-mosdns.$1" 2>/dev/null; }
-# $1 = what, the rest = an update.sh call; prints its message
+# $1 = what, the rest = an update-local.sh call; prints its message
 put() {
 	what=$1; shift
 	out=$("$U" "$@" 2>&1)

@@ -45,6 +45,16 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 
+// a program in /tmp, /var, /run or /dev (as xray_mosdns.util's bin_unsafe)
+function unsafe_bin(p) {
+	if (match(`${p}/`, /\/\.\.?\//))
+		return true;
+	for (let x in [ p, fs.realpath(p) ])
+		if (x && match(x, /^\/(tmp|var|run|dev|proc|sys)\//))
+			return true;
+	return false;
+}
+
 const GROUPS = '/var/etc/xray-mosdns/groups.json';
 const PINS = '/var/run/xray-mosdns-pins.json';
 const PROBE_STATE = '/var/run/xray-mosdns-probe';
@@ -87,8 +97,9 @@ function settings() {
 	const opt = (k) => uci.get_first('xray-mosdns', 'global', k);
 	let xray = rt.XRAY_BIN || opt('xray_bin') || '/usr/bin/xray';
 	let port = rt.API_PORT || opt('api_port') || '10085';
-	// both go into a shell command
-	if (!match(xray, /^[A-Za-z0-9_.\/-]+$/))
+	// both go into a shell command; a program in /tmp, /var, /run or /dev
+	// is not run (the generator refuses those, runtime.env has none)
+	if (!match(xray, /^[A-Za-z0-9_.\/-]+$/) || unsafe_bin(xray))
 		xray = '/usr/bin/xray';
 	if (!match(port, /^[0-9]+$/))
 		port = '10085';

@@ -1,6 +1,8 @@
 // luci-app-xray-mosdns-x - shared helpers
 'use strict';
 
+import { realpath } from 'fs';
+
 export function fail(msg) {
 	warn(`ERROR: ${msg}\n`);
 	system([ 'logger', '-t', 'xray-mosdns-gen', `ERROR: ${msg}` ]);
@@ -168,4 +170,17 @@ export function yaml(v) {
 	let out = [];
 	yaml_node(v, 0, out);
 	return join('\n', out) + '\n';
+};
+
+// A program's path that leads into /tmp, /var, /run or /dev, or is not a
+// plain absolute path: such a program is not run. It would run as root,
+// and files there can be made by others (the LuCI file API, for one, may
+// write an executable file to /tmp).
+export function bin_unsafe(p) {
+	if (type(p) != 'string' || !match(p, /^\//) || match(`${p}/`, /\/\.\.?\//))
+		return true;
+	for (let x in [ p, realpath(p) ])
+		if (x && match(x, /^\/(tmp|var|run|dev|proc|sys)\//))
+			return true;
+	return false;
 };
