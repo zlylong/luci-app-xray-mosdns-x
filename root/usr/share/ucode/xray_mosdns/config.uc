@@ -291,7 +291,6 @@ export function load(confdir) {
 			address: str(s.address, null),
 			port: port(s.port, 443, `node ${s['.name']}`),
 			uuid: str(s.uuid, null),
-			alter_id: +str(s.alter_id, '0'),
 			flow: str(s.flow, ''),
 			password: str(s.password, null),
 			method: str(s.method, 'aes-128-gcm'),

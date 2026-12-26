@@ -137,12 +137,6 @@ return view.extend({
 		o.depends('type', 'vless');
 		o.depends('type', 'vmess');
 
-		o = s.option(form.Value, 'alter_id', 'Alter ID');
-		o.modalonly = true;
-		o.datatype = 'uinteger';
-		o.default = '0';
-		o.depends('type', 'vmess');
-
 		o = s.option(form.Value, 'flow', _('流控（flow）'));
 		o.modalonly = true;
 		o.value('', _('无'));

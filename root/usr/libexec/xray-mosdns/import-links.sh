@@ -111,16 +111,14 @@ parse_vmess() {
 	[ -n "$json" ] || return 1
 	printf '%s' "$json" > "$TMPJ"
 	add=$(jf '@.add'); port=$(jf '@.port'); id=$(jf '@.id')
-	ps=$(jf '@.ps'); aid=$(jf '@.aid'); net=$(jf '@.net'); hostv=$(jf '@.host'); pathv=$(jf '@.path')
+	ps=$(jf '@.ps'); net=$(jf '@.net'); hostv=$(jf '@.host'); pathv=$(jf '@.path')
 	tlsv=$(jf '@.tls'); sni=$(jf '@.sni'); fp=$(jf '@.fp')
 	[ -n "$add" ] && [ -n "$port" ] && [ -n "$id" ] || return 1
-	[ -n "$aid" ] || aid=0
 	[ -n "$net" ] || net=tcp
 	sec=$(new_section "${ps:-vmess-$add}" vmess "$idx") || return 1
 	uci_set "$sec.address" "$add"
 	uci_set "$sec.port" "$port"
 	uci_set "$sec.uuid" "$id"
-	uci_set "$sec.alter_id" "$aid"
 	uci_set "$sec.transport" "$net"
 	if [ -n "$tlsv" ] && [ "$tlsv" != "none" ]; then
 		uci_set "$sec.tls" '1'
