@@ -3,9 +3,11 @@
 // Generates xray.json, mosdns.yaml, nft.rules and nft-flush-dns.rules.
 //
 // usage: gen-config.uc [-o outdir] [-c uci-confdir] [-g geoip.dat]
-//                      [-l lan-device]... [-n]
+//                      [-l lan-device]... [-n] [-x xray-version]
 //   -g  geoip.dat to extract kernel sets from (default: global.geo_dir)
 //   -n  do not resolve node hostnames (bypass set is then IP literals only)
+//   -x  the Xray version to write for, e.g. 26.12.22 (default: asked of
+//       global.xray_bin)
 'use strict';
 
 import * as fs from 'fs';
@@ -22,6 +24,7 @@ let opt = {
 	geoip: null,	// default: <global.geo_dir>/geoip.dat
 	lan: [],
 	resolve: true,
+	xray: null,	// default: what the program says
 };
 
 for (let i = 0; i < length(ARGV); i++) {
@@ -31,6 +34,7 @@ for (let i = 0; i < length(ARGV); i++) {
 	case '-g': opt.geoip = ARGV[++i]; break;
 	case '-l': push(opt.lan, ARGV[++i]); break;
 	case '-n': opt.resolve = false; break;
+	case '-x': opt.xray = ARGV[++i] ?? ''; break;
 	default:
 		fail(`unknown argument '${ARGV[i]}'`);
 	}
@@ -174,6 +178,37 @@ for (let dev in opt.lan)
 	if (!match(dev, /^[A-Za-z0-9._@-]+$/))
 		fail(`invalid device name '${dev}'`);
 
+// The oldest Xray that takes what is written here: outbound settings
+// without "vnext" / "servers" (VLESS since 25.9.10, the others 25.10.15).
+const XRAY_MIN = [ 25, 10, 15 ];
+// from here on Xray blocks with a "freedom" firewall rule (xray.uc)
+const XRAY_FIREWALL = [ 26, 12, 22 ];
+
+// Xray's version as [ year, month, day ], from the first line of
+// "xray version" ("Xray 26.12.22 (Xray, ...") or from -x. null when there
+// is none to read (no program yet, another build's wording): what is
+// written then is what every version takes.
+function xray_version(bin) {
+	let text = opt.xray;
+	if (text == null) {
+		// the path is checked by load(): no character the shell would interpret
+		const p = fs.popen(`'${bin}' version 2>/dev/null`, 'r');
+		if (p) {
+			text = split(p.read('all') ?? '', '\n')[0];
+			p.close();
+		}
+	}
+	const m = match(text ?? '', /^(Xray )?([0-9]+)\.([0-9]+)\.([0-9]+)([^0-9.]|$)/);
+	return m ? [ +m[2], +m[3], +m[4] ] : null;
+}
+
+function at_least(v, want) {
+	for (let i = 0; i < 3; i++)
+		if (v[i] != want[i])
+			return v[i] > want[i];
+	return true;
+}
+
 // ---------------------------------------------------------------- generate
 const cfg = load(opt.confdir);
 if (!opt.geoip)
@@ -192,10 +227,16 @@ fs.mkdir(opt.out);
 if (!fs.stat(opt.out))
 	fail(`cannot create ${opt.out}`);
 
+// said here with the versions, rather than by Xray about a node's settings
+const xver = xray_version(cfg.global.xray_bin);
+if (xver && !at_least(xver, XRAY_MIN))
+	fail(`Xray ${join('.', xver)} is too old: ${join('.', XRAY_MIN)} or newer is needed (the update page installs the newest)`);
+
 let env = {
 	lan_devices: lan_devices(cfg),
 	node_ips: node_ips(cfg, plan),
 	geoip: null,
+	xray_firewall: xver != null && at_least(xver, XRAY_FIREWALL),
 };
 for (let dev in env.lan_devices)
 	if (!match(dev, /^[A-Za-z0-9._@-]+$/))

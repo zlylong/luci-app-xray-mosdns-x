@@ -23,7 +23,8 @@ OpenWrt / ImmortalWrt 的 LuCI 插件：用 **Xray**（TProxy 透明代理）和
 ## 需要什么
 
 - OpenWrt / ImmortalWrt（apk 包管理，在 ImmortalWrt 25.12.2 x86_64 上开发和测试），nftables 防火墙
-- `xray`（Xray-core，热加载规则需要 26.x）和 `mosdns-x`（[pmkol/mosdns-x](https://github.com/pmkol/mosdns-x)，
+- `xray`（Xray-core 25.10.15 或更新，更旧的版本不接受生成的节点配置；Hysteria2 节点需要 26.1.13 起，
+  热加载规则需要 26.x）和 `mosdns-x`（[pmkol/mosdns-x](https://github.com/pmkol/mosdns-x)，
   不是 mosdns v5）。两者不是包依赖，可以用完整包安装、在“更新”页下载，或自己放到 `/usr/bin`
 - `geosite.dat`、`geoip.dat`，默认放在 `/usr/share/v2ray`，同样可以用完整包或“更新”页获得
 - 包依赖（`kmod-nft-tproxy`、`ucode-mod-socket`、`curl`、`unzip`、`ip-full` 等）由 apk 从软件源自动安装

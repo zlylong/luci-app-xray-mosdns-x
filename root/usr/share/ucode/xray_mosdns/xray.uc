@@ -18,7 +18,9 @@ function stream_settings(n) {
 	case 'tcp':
 		break;
 	case 'ws':
-		st.wsSettings = { path: n.path, headers: { Host: host } };
+		// "host" by its own key: every Xray this plugin runs on reads it, and
+		// 26.12.22 announces the end of the Host entry in "headers"
+		st.wsSettings = { path: n.path, host };
 		break;
 	case 'grpc':
 		st.grpcSettings = { serviceName: n.service_name };
@@ -104,6 +106,29 @@ function outbound(n, tag) {
 	fail(`node ${n.name}: unsupported node type '${n.type}'`);
 }
 
+// Where blocked connections end. Xray 26.12.22 does this with a "freedom"
+// outbound whose firewall refuses everything, and announces the end of
+// "blackhole". An Xray before that does not know "firewall", ignores it
+// and would send the lot out directly: it gets "blackhole", and so does
+// one whose version could not be read (26.12.22 still takes it).
+// The redirect is for the same reason: an older Xray run on files written
+// for a newer one (the program put back, the service not restarted) dials
+// a closed local port instead of the destination. One that knows
+// "firewall" applies it before anything else and never dials.
+function block_outbound(env) {
+	if (!env.xray_firewall)
+		return { tag: 'block', protocol: 'blackhole' };
+	return {
+		tag: 'block',
+		protocol: 'freedom',
+		settings: {
+			redirect: '127.0.0.1:1',
+			// what Xray itself makes of "blackhole": closed at once, nothing logged
+			firewall: [ { action: 'block', delay: 0, logLevel: 'none' } ],
+		},
+	};
+}
+
 // How a group strategy maps onto an Xray balancer.
 //  fastest: leastLoad picks the member with the best probe results
 //  ordered: the group watcher probes the members itself and holds the
@@ -136,7 +161,7 @@ export function build(cfg, plan, env) {
 			o.streamSettings.sockopt = { ...(o.streamSettings.sockopt ?? {}), mark: +g.self_mark };
 		}
 	}
-	push(outbounds, { tag: 'block', protocol: 'blackhole' });
+	push(outbounds, block_outbound(env));
 
 	// ------------------------------------------------------------ rules
 	let rules = [

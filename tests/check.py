@@ -136,6 +136,10 @@ check(x["outbounds"][0]["settings"] == {"address": "hk1.example.net", "port": 44
       f"vless: flat settings (no vnext), node hostname passed to Xray unresolved {x['outbounds'][0]['settings']}")
 check(x["outbounds"][1]["settings"] == {"address": "198.51.100.20", "port": 8443, "password": 'p@ss"word'},
       f"trojan: flat settings (no servers), password with a quote must survive {x['outbounds'][1]['settings']}")
+check(x["outbounds"][1]["streamSettings"]["wsSettings"] == {"path": "/ws", "host": "jp.example.net"},
+      f"ws: the Host by its own key, no \"headers\" (Xray 26.12.22 announces their end) {x['outbounds'][1]['streamSettings']}")
+check(x["outbounds"][-1] == {"tag": "block", "protocol": "blackhole"},
+      f"block: \"blackhole\" while Xray's version is not known (no program here) {x['outbounds'][-1]}")
 main = plugin(m, "main_sequence")["args"]["exec"]
 by_if = {e["if"]: e["exec"] for e in main if isinstance(e, dict) and "if" in e}
 check(by_if["rule_0"] == ["local_seq", "add_direct", "_return"], "chnroute: direct rule must resolve locally and mark the direct set")
@@ -630,6 +634,25 @@ else:
         check(g.startswith("rc=1 ") and f"node a: transport '{t}' (HTTP/2) is not in Xray any more" in g and "xhttp" in g
               and ng.get(f"gen-{t}-set") == "1 none",
               f"generator: a node in use on the removed HTTP/2 transport '{t}' is named, nothing written {g} | {ng.get(f'gen-{t}-set')}")
+    # what depends on Xray's version: "block" as that Xray takes it, and one too old is named
+    def block_of(d):
+        try:
+            return json.load(open(os.path.join(sd, "neg", d, "xray.json")))["outbounds"][-1]
+        except (OSError, ValueError):
+            return None
+    BLACKHOLE = {"tag": "block", "protocol": "blackhole"}
+    FIREWALL = {"tag": "block", "protocol": "freedom",
+                "settings": {"redirect": "127.0.0.1:1", "firewall": [{"action": "block", "delay": 0, "logLevel": "none"}]}}
+    for v, want in (("26.12.22", FIREWALL), ("27.1.2", FIREWALL), ("26.11.9", BLACKHOLE), ("25.10.15", BLACKHOLE)):
+        check(ng.get(f"gen-x{v}", "").startswith("rc=0 ") and ng.get(f"gen-x{v}-set") == "1 written" and block_of(f"gen-x{v}") == want,
+              f"generator: Xray {v} gets \"block\" as it takes it {ng.get(f'gen-x{v}')} | {ng.get(f'gen-x{v}-set')} | {block_of(f'gen-x{v}')}")
+    for v in ("25.9.11", "1.8.24"):
+        g = ng.get(f"gen-x{v}", "")
+        check(g.startswith("rc=1 ") and f"Xray {v} is too old: 25.10.15 or newer is needed" in g and ng.get(f"gen-x{v}-set") == "1 none",
+              f"generator: an Xray before the flat node settings is named, nothing written {g} | {ng.get(f'gen-x{v}-set')}")
+    for v, want in (("26.12.22", FIREWALL), ("26.12.21", BLACKHOLE), ("junk", BLACKHOLE)):
+        check(ng.get(f"gen-opt{v}", "").startswith("rc=0 ") and block_of(f"gen-opt{v}") == want,
+              f"generator: -x {v} is the version written for, the program is not asked {ng.get(f'gen-opt{v}')} | {block_of(f'gen-opt{v}')}")
     # the node form offers only transports the generator writes
     nl = open("htdocs/luci-static/resources/view/xray-mosdns/nodelist.js").read()
     offered = re.search(r"'transport'.*?\[([^\]]*)\]\.forEach", nl, re.S)

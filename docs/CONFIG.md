@@ -88,9 +88,15 @@
   排在前面的 IP、端口、协议规则仍然先匹配。同一个地址上的其他站点（嗅探得出域名、又没有规则命中）照旧走默认出口
 
 - IPv6 TProxy 为实验性功能，需要节点本身可达 IPv6；IPv6 分流规则与 IPv4 共用 geosite/geoip 规则
+- Xray 最低 25.10.15：节点出站用平铺的 `settings`（不带 `vnext` / `servers`），VLESS 从 25.9.10、
+  VMess / Trojan / Shadowsocks 从 25.10.15 起才接受这种写法，26.12.22 起只接受这种写法。读得到版本号且低于
+  25.10.15 时，生成器直接报“Xray 太旧”，不生成配置
+- “拦截”出口按 Xray 版本生成：26.12.22 起是带阻断 `firewall` 规则的 `freedom` 出站（该版本预告将移除
+  `blackhole`），更旧的版本或读不到版本号时仍是 `blackhole`。更旧的 Xray 不认识 `firewall`，会把这些连接直接放行，
+  所以新写法里另有一条指向本机关闭端口的 `redirect`：把 Xray 换回旧版又没重启服务时，被拦截的连接连不出去
 - Xray 26.x 已移除 `allowInsecure`（跳过证书校验），插件不再生成也不再保存该字段（导入时忽略链接里的
   `allowInsecure`，升级时删除旧值）；需要绕过证书校验的场景请改用可信证书/域名
-- Hysteria2 节点依赖 Xray 的 `hysteria` 协议 + hysteria 传输（Xray 26.x 起），测速对 UDP 节点会先试 TCP，失败后回退 ICMP
+- Hysteria2 节点依赖 Xray 的 `hysteria` 协议 + hysteria 传输（Xray 26.1.13 起），测速对 UDP 节点会先试 TCP，失败后回退 ICMP
 - 分享链接导入支持 vless / vmess / trojan / shadowsocks（SIP002）/ hysteria2（hy2://），不支持 TUIC / SSR，
   也不支持订阅地址（需要把链接粘贴进来）
 - 规则管理为简单表单（每条规则一个域名/IP/端口集合），复杂表达式请直接编辑

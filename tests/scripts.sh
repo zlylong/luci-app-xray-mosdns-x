@@ -197,6 +197,25 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 			-o "$NEG/gen-$t" -c "$NEG/conf-$t" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
 		echo "gen-$t-set $(grep -c "option transport '$t'" "$NEG/conf-$t/xray-mosdns") $([ -e "$NEG/gen-$t/xray.json" ] && echo written || echo none)"
 	done
+	# What depends on Xray's version, asked of the program (a stand-in that
+	# says one) or given with -x: how "block" is written, and an Xray too
+	# old for the node settings is named before anything is written.
+	mkdir -p "$NEG/xbin"
+	for v in 26.12.22 27.1.2 26.11.9 25.10.15 25.9.11 1.8.24; do
+		printf '#!/bin/sh\n[ "$1" = version ] && echo "Xray %s (Xray, Penetrates Everything.) 0000000 (go1.27.5 linux/amd64)"\n' "$v" > "$NEG/xbin/xray-$v"
+		chmod +x "$NEG/xbin/xray-$v"
+		mkdir -p "$NEG/conf-x$v" "$NEG/gen-x$v"
+		sed "s#^config global 'global'#&\n\toption xray_bin '$NEG/xbin/xray-$v'#" "$REPO/tests/fixtures/chnroute/xray-mosdns" > "$NEG/conf-x$v/xray-mosdns"
+		neg "gen-x$v" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+			-o "$NEG/gen-x$v" -c "$NEG/conf-x$v" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
+		echo "gen-x$v-set $(grep -c "option xray_bin '$NEG/xbin/xray-$v'" "$NEG/conf-x$v/xray-mosdns") $([ -e "$NEG/gen-x$v/xray.json" ] && echo written || echo none)"
+	done
+	# -x instead of asking: the stand-in is an old one, the version given wins
+	for v in 26.12.22 26.12.21 junk; do
+		mkdir -p "$NEG/gen-opt$v"
+		neg "gen-opt$v" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+			-o "$NEG/gen-opt$v" -c "$NEG/conf-x25.9.11" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n -x "$v"
+	done
 	echo "neg-written $([ -e "$NEG/written" ] && echo yes || echo no)"
 } > "$OUT/neg.txt" 2>&1
 
