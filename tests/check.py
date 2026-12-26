@@ -653,6 +653,23 @@ else:
     for v, want in (("26.12.22", FIREWALL), ("26.12.21", BLACKHOLE), ("junk", BLACKHOLE)):
         check(ng.get(f"gen-opt{v}", "").startswith("rc=0 ") and block_of(f"gen-opt{v}") == want,
               f"generator: -x {v} is the version written for, the program is not asked {ng.get(f'gen-opt{v}')} | {block_of(f'gen-opt{v}')}")
+    # group members on UDP are marked for the watcher, with the pace it asks them at
+    try:
+        ugj = json.load(open(os.path.join(sd, "neg", "gen-udp30m", "groups.json")))
+        urt = open(os.path.join(sd, "neg", "gen-udp30m", "runtime.env")).read().splitlines()
+    except (OSError, ValueError):
+        ugj, urt = None, []
+    check(ng.get("gen-udp30m", "").startswith("rc=0 ") and ng.get("gen-udp30m-set") == "1 1 written"
+          and ugj and ugj[0]["name"] == "mix"
+          and ugj[0]["members"] == [{"name": "tj", "tag": "tj.node"}, {"name": "hk1", "tag": "hk1.node", "udp": True}]
+          and "PROBE_INTERVAL_UDP=30m" in urt,
+          f"generator: the Hysteria2 member of a group is marked \"udp\", probe_interval_udp goes into runtime.env "
+          f"{ng.get('gen-udp30m')} | {ng.get('gen-udp30m-set')} | {ugj} | {[l for l in urt if l.startswith('PROBE_')]}")
+    g = ng.get("gen-udpsoon", "")
+    check(g.startswith("rc=1 ") and "invalid probe_interval_udp 'soon'" in g and ng.get("gen-udpsoon-set") == "1 1 none",
+          f"generator: a probe_interval_udp that is no duration is refused, nothing written {g} | {ng.get('gen-udpsoon-set')}")
+    sysjs = open("htdocs/luci-static/resources/view/xray-mosdns/system.js").read()
+    check("'probe_interval_udp'" in sysjs, "system page: the interval for members on UDP can be set")
     # the node form offers only transports the generator writes
     nl = open("htdocs/luci-static/resources/view/xray-mosdns/nodelist.js").read()
     offered = re.search(r"'transport'.*?\[([^\]]*)\]\.forEach", nl, re.S)
@@ -847,7 +864,7 @@ rt = runtime_env("chnroute")
 check(rt == {"XRAY_BIN": "/usr/bin/xray", "MOSDNS_BIN": "/usr/bin/mosdns", "GEO_DIR": "/usr/share/v2ray",
              "TPROXY_PORT": "12345", "API_PORT": "10085", "SOCKS_PORT": "1070", "DNS_PORT": "5335", "STATS_PORT": "5336", "LOG_DAYS": "30", "QUERY_LOG_MAX": "4194304", "DNS_REDIRECT": "1",
              "DNS_WATCH": "manage", "FWMARK": "0x1", "ROUTE_TABLE": "100", "IPV6": "0", "KERNEL_SPLIT": "1", "UPNP_DIRECT": "1",
-             "DEFAULT_ACTION": "proxy", "PROBE_INTERVAL": "1m", "PROBE_BACKUP": "0", "PROBE_PORT": "",
+             "DEFAULT_ACTION": "proxy", "PROBE_INTERVAL": "1m", "PROBE_INTERVAL_UDP": "", "PROBE_BACKUP": "0", "PROBE_PORT": "",
              "PROBE_URL": "https://www.gstatic.com/generate_204", "PROBE_URL_BACKUP": "", "MAIN_TARGET": "hk1", "ECS_IFACES": ""},
       f"runtime.env (chnroute): {rt}")
 rt = runtime_env("groups")
@@ -997,6 +1014,22 @@ else:
           f"groups.uc watch, own probes: every probe fails and the router reaches no domestic site: nothing counted, the group stays {gbo('own-uplink')} {gnodes('own-uplink')}")
     check(gbo("own-none") == ["--server=127.0.0.1:20002 -b hk.group -r"],
           f"groups.uc watch, own probes: no member answers and the uplink is fine: the override is removed, the fallback applies {gbo('own-none')}")
+    # a pace of their own for the members on UDP
+    ua = open(f"{rd}/groups-own-udp-asked.log").read().splitlines()
+    un = gnodes("own-udp") or {}
+    ua_a, ua_b = [l for l in ua if l.startswith("a.node ")], [l for l in ua if l.startswith("b.node ")]
+    check(len(ua_a) >= 2 and len(ua_b) == 1
+          and un.get("a.node", {}).get("up") is True and un["a.node"]["next"] - un["a.node"]["at"] == 2
+          and un.get("b.node", {}).get("up") is True and un["b.node"]["next"] - un["b.node"]["at"] == 3600,
+          f"groups.uc watch, own probes: the member on UDP is asked at PROBE_INTERVAL_UDP, the other at the usual pace {ua} {un}")
+    ul = json.load(open(f"{rd}/groups-udp-list.json"))["groups"][0]
+    up = json.load(open(f"{rd}/groups-udp-list-plain.json"))["groups"][0]
+    check(ul["healthy"] == ["b"] and ul["latency"] == {"b": 42} and up["healthy"] == [],
+          f"groups.uc list: what the watcher wrote ten minutes ago still counts when the only member it asks has an hour's pace, "
+          f"not at a pace of 2 s {ul} {up}")
+    us = [l for l in open(f"{rd}/groups-own-udp-short-asked.log").read().splitlines() if l.startswith("b.node ")]
+    check(len(us) >= 2,
+          f"groups.uc watch, own probes: a pace made shorter is taken on the next round, the member is not left waiting out the old one {us}")
     sj = json.load(open(f"{rd}/status.json"))
     check(sj.get("effective") == {"default_action": "direct", "kernel_split": 0, "dns_redirect": 0, "dns_port": 5353},
           f"status.sh: the default action, split, DNS redirect and port in effect, not UCI's {sj}")

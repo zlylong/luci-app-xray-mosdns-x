@@ -216,6 +216,20 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 		neg "gen-opt$v" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
 			-o "$NEG/gen-opt$v" -c "$NEG/conf-x25.9.11" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n -x "$v"
 	done
+	# Group members on UDP (Hysteria2) are marked for the watcher, which
+	# asks them at global.probe_interval_udp; one that is no duration is refused.
+	for v in 30m soon; do
+		mkdir -p "$NEG/conf-udp$v" "$NEG/gen-udp$v"
+		{
+			sed -e "s#^config global 'global'#&\n\toption probe_interval_udp '$v'#" -e "s#option main_target 'hk1'#option main_target 'mix'#" \
+				"$REPO/tests/fixtures/gfw/xray-mosdns"
+			printf "\nconfig node 'tj'\n\toption enabled '1'\n\toption type 'trojan'\n\toption address '198.51.100.9'\n\toption password 'pw'\n\toption tls '1'\n"
+			printf "\nconfig group 'mix'\n\toption strategy 'ordered'\n\tlist member 'tj'\n\tlist member 'hk1'\n"
+		} > "$NEG/conf-udp$v/xray-mosdns"
+		neg "gen-udp$v" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+			-o "$NEG/gen-udp$v" -c "$NEG/conf-udp$v" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
+		echo "gen-udp$v-set $(grep -c "option probe_interval_udp '$v'" "$NEG/conf-udp$v/xray-mosdns") $(grep -c "option main_target 'mix'" "$NEG/conf-udp$v/xray-mosdns") $([ -e "$NEG/gen-udp$v/groups.json" ] && echo written || echo none)"
+	done
 	echo "neg-written $([ -e "$NEG/written" ] && echo yes || echo no)"
 } > "$OUT/neg.txt" 2>&1
 

@@ -68,6 +68,13 @@ return view.extend({
 			return (!v || /^[0-9]+[smh]$/.test(v)) ? true : _('格式应为数字加 s、m 或 h');
 		};
 
+		o = s.taboption('proxy', form.Value, 'probe_interval_udp', _('UDP 节点探测间隔'),
+			_('可留空，留空时与上面的间隔相同。“按顺序”的组里走 UDP 的成员（Hysteria2）改用这个间隔，例如 30m。有的线路上 UDP 节点空闲一阵后的头几次请求会丢，每次探测都被记成一次不可用再恢复；间隔设长，这样的记录就少。只改变正常成员多久探测一次，失败后的重试和恢复的判定不变；其他策略的组由 Xray 探测，仍用上面的间隔。'));
+		o.placeholder = _('与节点组探测间隔相同');
+		o.validate = function(sid, v) {
+			return (!v || /^[0-9]+[smh]$/.test(v)) ? true : _('格式应为数字加 s、m 或 h');
+		};
+
 		o = s.taboption('proxy', form.ListValue, 'log_level', _('Xray 日志级别'),
 			_('Xray 的日志写在系统日志里。debug 和 info 还会给每条连接记一行（访问日志），系统日志很快就会被它占满，只在排查问题时临时打开；warning 及以下不记访问日志。'));
 		[ 'debug', 'info', 'warning', 'error', 'none' ].forEach(function(v) { o.value(v); });

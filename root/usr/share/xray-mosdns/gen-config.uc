@@ -306,7 +306,9 @@ write('nft-dns-off.rules', redir.off);
 // what the group watcher and the status page need to talk to the balancers
 write('groups.json', sprintf('%.J\n', map(filter(plan.groups, grp => length(grp.members) > 0), grp => ({
 	name: grp.name, remarks: grp.remarks, tag: grp.tag, strategy: grp.strategy, failback: grp.failback,
-	members: map(grp.members, m => ({ name: m, tag: plan.tag(m) })),
+	// "udp": the member's own transport is UDP (the watcher may ask those at another pace)
+	members: map(grp.members, m => (plan.by_name[m]?.type == 'hysteria2')
+		? { name: m, tag: plan.tag(m), udp: true } : { name: m, tag: plan.tag(m) }),
 	fallback: grp.fallback_tag,
 }))));
 // The values everything else has to use while these files are in effect.
@@ -337,6 +339,7 @@ write('runtime.env', join('\n', [
 	`DEFAULT_ACTION=${g.default_action}`,
 	// the group watcher's pace and whether it may switch to the backup probe
 	`PROBE_INTERVAL=${g.probe_interval}`,
+	`PROBE_INTERVAL_UDP=${g.probe_interval_udp ?? ''}`,
 	`PROBE_BACKUP=${g.probe_url_backup ? 1 : 0}`,
 	// the watcher's own probes (ordered groups): the inbound and where to ask
 	`PROBE_PORT=${plan.probe ? plan.probe.port : ''}`,

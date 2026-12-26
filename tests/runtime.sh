@@ -349,6 +349,36 @@ gwatch 14 own-uplink
 # the uplink is fine and nothing answers: the fallback (override removed)
 echo up > "$OUT/probe-uplink"
 gwatch 14 own-none
+# A member on UDP has a pace of its own (PROBE_INTERVAL_UDP): both answer,
+# a is asked again every round (2 s), b not before its hour is over.
+printf '[{"name":"hk","tag":"hk.group","strategy":"ordered","failback":false,"members":[{"name":"a","tag":"a.node"},{"name":"b","tag":"b.node","udp":true}],"fallback":"direct"}]\n' \
+	> /var/etc/xray-mosdns/groups.json
+prt 2s; echo "PROBE_INTERVAL_UDP=1h" >> /var/etc/xray-mosdns/runtime.env
+echo none > "$OUT/api-mode"; echo ok > "$OUT/probe-a.node"; echo ok > "$OUT/probe-b.node"
+gwatch 8 own-udp
+# ... and `list` still takes b as known ten minutes after the watcher last
+# wrote, when b is the only member it asks (twice the pace and a minute)
+printf '[{"name":"hk","tag":"hk.group","strategy":"ordered","failback":false,"members":[{"name":"b","tag":"b.node","udp":true}],"fallback":"direct"}]\n' \
+	> /var/etc/xray-mosdns/groups.json
+old=$(( $(date +%s) - 600 ))
+printf '{"at":%s,"nodes":{"b.node":{"up":true,"fails":0,"oks":3,"at":%s,"next":%s,"ms":42,"via":"primary"}}}' "$old" "$old" "$((old + 3600))" > /var/run/xray-mosdns-nodes.json
+PATH="$OUT/pbin:$PATH" ucode "$REPO/root/usr/libexec/xray-mosdns/groups.uc" list > "$OUT/groups-udp-list.json" 2>&1
+# without the option the same file is stale (2 s pace)
+prt 2s
+PATH="$OUT/pbin:$PATH" ucode "$REPO/root/usr/libexec/xray-mosdns/groups.uc" list > "$OUT/groups-udp-list-plain.json" 2>&1
+# the option made shorter while the watcher runs: b, put off for an hour,
+# is asked on the next round, not when the hour is over
+printf '[{"name":"hk","tag":"hk.group","strategy":"ordered","failback":false,"members":[{"name":"a","tag":"a.node"},{"name":"b","tag":"b.node","udp":true}],"fallback":"direct"}]\n' \
+	> /var/etc/xray-mosdns/groups.json
+prt 2s; echo "PROBE_INTERVAL_UDP=1h" >> /var/etc/xray-mosdns/runtime.env
+: > "$OUT/groups-api.log"; : > "$OUT/probe-asked.log"; rm -f /var/run/xray-mosdns-nodes.json
+PATH="$OUT/pbin:$PATH" ucode "$REPO/root/usr/libexec/xray-mosdns/groups.uc" watch > "$OUT/groups-own-udp-short.log" 2>&1 & gw=$!
+sleep 3
+prt 2s; echo "PROBE_INTERVAL_UDP=3s" >> /var/etc/xray-mosdns/runtime.env
+sleep 9; kill "$gw" 2>/dev/null; wait "$gw" 2>/dev/null
+cp "$OUT/probe-asked.log" "$OUT/groups-own-udp-short-asked.log"
+printf '[{"name":"hk","tag":"hk.group","strategy":"ordered","failback":false,"members":[{"name":"a","tag":"a.node"},{"name":"b","tag":"b.node"}],"fallback":"direct"}]\n' \
+	> /var/etc/xray-mosdns/groups.json
 rm -f "$OUT/api-mode" /var/run/xray-mosdns-nodes.json
 grt 20002
 sh "$REPO/root/usr/libexec/xray-mosdns/status.sh" > "$OUT/status.json" 2>&1

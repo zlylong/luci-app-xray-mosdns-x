@@ -28,6 +28,8 @@ config global 'global'
 	# health probe used by node groups
 	option probe_url 'https://www.gstatic.com/generate_204'
 	option probe_interval '1m'
+	# optional, "ordered" groups: another interval for the members on UDP (Hysteria2)
+	#option probe_interval_udp '30m'
 	# optional: switched to automatically when every group member fails the probe at once
 	#option probe_url_backup 'https://cp.cloudflare.com/generate_204'
 	# proxy the router's own connections as well: 0 | tcp | tcp,udp

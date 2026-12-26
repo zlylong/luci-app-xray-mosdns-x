@@ -123,6 +123,10 @@ export function load(confdir) {
 			// health probe used by node groups
 			probe_url: str(g.probe_url, 'https://www.gstatic.com/generate_204'),
 			probe_interval: str(g.probe_interval, '1m'),
+			// ordered groups: a pace of its own for the members on UDP
+			// (Hysteria2), where the first requests after an idle while can
+			// get lost on some lines; none: the same as the others
+			probe_interval_udp: str(g.probe_interval_udp, null),
 			// used instead when the group watcher finds every member "dead" at once,
 			// which usually means the probe target is the thing that is unreachable
 			probe_url_backup: str(g.probe_url_backup, null),
@@ -185,6 +189,8 @@ export function load(confdir) {
 
 	if (!match(cfg.global.probe_interval, /^[0-9]+[smh]$/))
 		fail(`invalid probe_interval '${cfg.global.probe_interval}' (use e.g. 30s, 1m)`);
+	if (cfg.global.probe_interval_udp != null && !match(cfg.global.probe_interval_udp, /^[0-9]+[smh]$/))
+		fail(`invalid probe_interval_udp '${cfg.global.probe_interval_udp}' (use e.g. 10m, 30m)`);
 	// go into the Xray environment, the start script and the generated files
 	if (!match(cfg.global.geo_dir, /^\/[A-Za-z0-9_.\/-]*$/))
 		fail(`invalid geo_dir '${cfg.global.geo_dir}' (an absolute directory path)`);

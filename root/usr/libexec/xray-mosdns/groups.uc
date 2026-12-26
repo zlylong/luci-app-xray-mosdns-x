@@ -24,6 +24,12 @@
 // fails at once and the router cannot reach a domestic site either, it is
 // the uplink: nothing is counted.
 //
+// A member whose own transport is UDP (Hysteria2; "udp" in groups.json) is
+// asked at the pace of global.probe_interval_udp when that is set: on some
+// lines the first requests over UDP after an idle while get lost, and a
+// longer pace has such a member reported down less often. Only how often a
+// member that is up is asked changes; the retries, FAIL_LIMIT and RISE do not.
+//
 // Groups of the other kinds are still Xray's (leastLoad, random, round
 // robin need its results), and so is an ordered group when the files in
 // effect are from before the probe inbound (no PROBE_PORT in runtime.env):
@@ -103,7 +109,10 @@ function settings() {
 		xray = '/usr/bin/xray';
 	if (!match(port, /^[0-9]+$/))
 		port = '10085';
-	const m = match(rt.PROBE_INTERVAL || opt('probe_interval') || '1m', /^([0-9]+)([smh])$/);
+	const secs = (v) => {
+		const m = match(v ?? '', /^([0-9]+)([smh])$/);
+		return m ? +m[1] * { s: 1, m: 60, h: 3600 }[m[2]] : null;
+	};
 	// the addresses go into a shell command, in single quotes
 	const url = (v) => (v && match(v, URL)) ? v : null;
 	return {
@@ -113,7 +122,9 @@ function settings() {
 		probe_url: url(rt.PROBE_URL),
 		probe_url_backup: url(rt.PROBE_URL_BACKUP),
 		probe_backup: ('PROBE_BACKUP' in rt) ? rt.PROBE_BACKUP == '1' : !!opt('probe_url_backup'),
-		probe_interval: m ? +m[1] * { s: 1, m: 60, h: 3600 }[m[2]] : 60,
+		probe_interval: secs(rt.PROBE_INTERVAL || opt('probe_interval') || '1m') ?? 60,
+		// the members on UDP: null (or 0) for the same pace as the others
+		probe_interval_udp: secs(('PROBE_INTERVAL_UDP' in rt) ? rt.PROBE_INTERVAL_UDP : opt('probe_interval_udp')),
 	};
 }
 
@@ -235,6 +246,11 @@ function own() {
 let nodes = {};
 let uplink_down = false;
 
+// seconds between the probes of a member that is up; `udp`: its transport is UDP
+function pace(udp) {
+	return (udp && S.probe_interval_udp) ? S.probe_interval_udp : S.probe_interval;
+}
+
 // One request through each of the nodes, all at once: tag -> { ok, ms, via }.
 // Any HTTP answer counts, whatever its status: the node carried it.
 function probe(tags) {
@@ -271,13 +287,14 @@ function uplink_ok() {
 }
 
 // Probes the nodes that are due and keeps their state (see the top).
-// `names`: tag -> node name, for the log.
-function probe_due(tags, names) {
+// `names`: tag -> node name, for the log; `udp`: tag -> true for the members on UDP.
+function probe_due(tags, names, udp) {
 	for (let t in keys(nodes))
 		if (!(t in tags))
 			delete nodes[t];
 	const now = time();
-	const due = filter(tags, t => !(nodes[t]?.next > now));
+	// due, or put off for longer than its pace is now (the option was made shorter)
+	const due = filter(tags, t => !(nodes[t]?.next > now) || nodes[t].next - now > pace(udp[t]));
 	if (!length(due))
 		return;
 	const res = probe(due);
@@ -310,7 +327,7 @@ function probe_due(tags, names) {
 					say(`node ${names[t] ?? t}: answers again (${r.ms} ms)`);
 				n.up = true;
 			}
-			n.next = n.at + (n.up ? S.probe_interval : TICK);
+			n.next = n.at + (n.up ? pace(udp[t]) : TICK);
 		}
 		else {
 			n.oks = 0;
@@ -320,7 +337,7 @@ function probe_due(tags, names) {
 				if (n.up !== false)
 					say(`node ${names[t] ?? t}: no answer to ${n.fails} probes in a row, taken as down`);
 				n.up = false;
-				n.next = n.at + ((S.probe_interval < DOWN_INTERVAL) ? S.probe_interval : DOWN_INTERVAL);
+				n.next = n.at + ((pace(udp[t]) < DOWN_INTERVAL) ? pace(udp[t]) : DOWN_INTERVAL);
 			}
 			else
 				n.next = n.at + TICK;
@@ -388,9 +405,16 @@ function enforce(grp, pins) {
 
 function cmd_list() {
 	const pins = load(PINS, {});
-	// what the watcher knows, while it is fresh (it writes after every probe)
+	// what the watcher knows, while it is fresh: it writes after every probe,
+	// so at the pace of the member it asks most often
 	const known = load(NODES, {});
-	if (own() && time() - (known.at ?? 0) < 2 * S.probe_interval + 60 && type(known.nodes) == 'object')
+	let fresh = null;
+	for (let grp in valid_groups())
+		if (grp.strategy == 'ordered')
+			for (let m in grp.members)
+				if (fresh == null || pace(m.udp) < fresh)
+					fresh = pace(m.udp);
+	if (own() && time() - (known.at ?? 0) < 2 * (fresh ?? S.probe_interval) + 60 && type(known.nodes) == 'object')
 		nodes = known.nodes;
 	let out = [];
 	for (let grp in valid_groups()) {
@@ -481,15 +505,17 @@ function cmd_watch() {
 		const pins = load(PINS, {});
 		const groups = valid_groups();
 		if (own()) {
-			let tags = [], names = {};
+			let tags = [], names = {}, udp = {};
 			for (let grp in groups)
 				if (grp.strategy == 'ordered')
 					for (let m in grp.members)
 						if (!(m.tag in tags)) {
 							push(tags, m.tag);
 							names[m.tag] = m.name;
+							if (m.udp === true)
+								udp[m.tag] = true;
 						}
-			probe_due(tags, names);
+			probe_due(tags, names, udp);
 		}
 		let seen = 0, alive = 0;
 		for (let grp in groups) {
