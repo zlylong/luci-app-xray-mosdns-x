@@ -3,9 +3,9 @@
 # with, and the SHA-256 of its archive as GitHub lists it. The geo data is
 # the newest release on the day the bundle is built, checked against the
 # .sha256sum files published with it.
-XRAY_VERSION=v26.11.9
+XRAY_VERSION=v26.12.22
 XRAY_ASSET=Xray-linux-64.zip
-XRAY_SHA256=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+XRAY_SHA256=70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e
 MOSDNS_VERSION=v26.05.25
 MOSDNS_ASSET=mosdns-linux-amd64.zip
 MOSDNS_SHA256=1e5673d22b753f87e890b59390b053ecfc301942ddec0755c93b2b907cfb7256
