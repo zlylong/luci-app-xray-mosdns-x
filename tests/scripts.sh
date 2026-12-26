@@ -188,6 +188,15 @@ neg() { # $1 = name, the rest = the command; its output and exit code
 	neg gen-bin ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
 		-o "$NEG/gen" -c "$NEG/conf" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
 	echo "gen-bin-env $([ -e "$NEG/gen/runtime.env" ] && echo written || echo none)"
+	# a node in use on the HTTP/2 transport Xray no longer has: named by the
+	# generator, not left for Xray's own check to stop the service with
+	for t in http h2; do
+		mkdir -p "$NEG/conf-$t" "$NEG/gen-$t"
+		sed "s#option transport 'grpc'#option transport '$t'#" "$REPO/tests/fixtures/balance/xray-mosdns" > "$NEG/conf-$t/xray-mosdns"
+		neg "gen-$t" ucode -L "$REPO/root/usr/share/ucode" "$REPO/root/usr/share/xray-mosdns/gen-config.uc" \
+			-o "$NEG/gen-$t" -c "$NEG/conf-$t" -g "$REPO/tests/fixtures/geoip.dat" -l br-lan -n
+		echo "gen-$t-set $(grep -c "option transport '$t'" "$NEG/conf-$t/xray-mosdns") $([ -e "$NEG/gen-$t/xray.json" ] && echo written || echo none)"
+	done
 	echo "neg-written $([ -e "$NEG/written" ] && echo yes || echo no)"
 } > "$OUT/neg.txt" 2>&1
 

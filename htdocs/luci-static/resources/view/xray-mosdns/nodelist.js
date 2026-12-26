@@ -176,7 +176,8 @@ return view.extend({
 		/* transport */
 		o = s.option(form.ListValue, 'transport', _('传输方式'));
 		o.modalonly = true;
-		[ 'tcp', 'ws', 'grpc', 'http', 'xhttp' ].forEach(function(v) { o.value(v); });
+		// no 'http': Xray dropped its HTTP/2 transport (xhttp took its place)
+		[ 'tcp', 'ws', 'grpc', 'xhttp' ].forEach(function(v) { o.value(v); });
 		o.default = 'tcp';
 		o.depends('type', 'vless');
 		o.depends('type', 'vmess');
@@ -186,13 +187,11 @@ return view.extend({
 		o.modalonly = true;
 		o.default = '/';
 		o.depends('transport', 'ws');
-		o.depends('transport', 'http');
 		o.depends('transport', 'xhttp');
 
 		o = s.option(form.Value, 'host', _('Host 头'), _('留空则使用 SNI 或节点地址。'));
 		o.modalonly = true;
 		o.depends('transport', 'ws');
-		o.depends('transport', 'http');
 		o.depends('transport', 'xhttp');
 
 		o = s.option(form.Value, 'service_name', _('gRPC 服务名'));

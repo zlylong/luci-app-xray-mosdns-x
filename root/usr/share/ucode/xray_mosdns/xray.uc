@@ -24,8 +24,11 @@ function stream_settings(n) {
 		st.grpcSettings = { serviceName: n.service_name };
 		break;
 	case 'http':
-		st.httpSettings = { path: n.path, host: [ host ] };
-		break;
+	case 'h2':
+		// Xray has no HTTP/2 transport any more (26.11.9 and 26.12.22 both
+		// refuse "network": "http"), and a config with it would stop the
+		// whole service at Xray's own check. Name the node here instead.
+		fail(`node ${n.name}: transport '${n.transport}' (HTTP/2) is not in Xray any more; use xhttp if the server offers it`);
 	case 'xhttp':
 		st.xhttpSettings = { path: n.path, host };
 		break;

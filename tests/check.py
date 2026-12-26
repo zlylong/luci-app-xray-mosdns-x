@@ -625,6 +625,17 @@ else:
     check(ng.get("gen-bin", "").startswith("rc=1 ") and "a program in /tmp, /var, /run or /dev is not run" in ng.get("gen-bin", "")
           and ng.get("gen-bin-env") == "none",
           f"generator: an xray_bin in /var is refused {ng.get('gen-bin')} {ng.get('gen-bin-env')}")
+    for t in ("http", "h2"):
+        g = ng.get(f"gen-{t}", "")
+        check(g.startswith("rc=1 ") and f"node a: transport '{t}' (HTTP/2) is not in Xray any more" in g and "xhttp" in g
+              and ng.get(f"gen-{t}-set") == "1 none",
+              f"generator: a node in use on the removed HTTP/2 transport '{t}' is named, nothing written {g} | {ng.get(f'gen-{t}-set')}")
+    # the node form offers only transports the generator writes
+    nl = open("htdocs/luci-static/resources/view/xray-mosdns/nodelist.js").read()
+    offered = re.search(r"'transport'.*?\[([^\]]*)\]\.forEach", nl, re.S)
+    offered = re.findall(r"'([a-z0-9]+)'", offered.group(1)) if offered else None
+    check(offered == ["tcp", "ws", "grpc", "xhttp"] and "depends('transport', 'http')" not in nl,
+          f"node form: transports offered {offered}, none of them the removed 'http'")
 
     t = res("traffic")
     check(t == {"nodes": [{"tag": "b.node", "uplink": 5000, "downlink": 0, "total": 5000},
