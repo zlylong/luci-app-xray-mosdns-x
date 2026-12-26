@@ -65,10 +65,9 @@ function outbound(n, tag) {
 		return {
 			tag,
 			protocol: 'vless',
-			settings: { vnext: [ {
-				address: n.address, port: n.port,
-				users: [ { id: n.uuid, encryption: 'none', flow: n.flow } ],
-			} ] },
+			// Flat outbound settings: Xray 26.12.22 removed the nested
+			// "vnext" form, and 26.x before it already took this one.
+			settings: { address: n.address, port: n.port, id: n.uuid, encryption: 'none', flow: n.flow },
 			streamSettings: stream_settings(n),
 		};
 	case 'vmess':
@@ -77,10 +76,7 @@ function outbound(n, tag) {
 		return {
 			tag,
 			protocol: 'vmess',
-			settings: { vnext: [ {
-				address: n.address, port: n.port,
-				users: [ { id: n.uuid, alterId: n.alter_id, security: 'auto' } ],
-			} ] },
+			settings: { address: n.address, port: n.port, id: n.uuid, security: 'auto' },
 			streamSettings: stream_settings(n),
 		};
 	case 'trojan':
@@ -89,7 +85,7 @@ function outbound(n, tag) {
 		return {
 			tag,
 			protocol: 'trojan',
-			settings: { servers: [ { address: n.address, port: n.port, password: n.password } ] },
+			settings: { address: n.address, port: n.port, password: n.password },
 			streamSettings: stream_settings(n),
 		};
 	case 'shadowsocks':
@@ -98,7 +94,7 @@ function outbound(n, tag) {
 		return {
 			tag,
 			protocol: 'shadowsocks',
-			settings: { servers: [ { address: n.address, port: n.port, method: n.method, password: n.password } ] },
+			settings: { address: n.address, port: n.port, method: n.method, password: n.password },
 			streamSettings: stream_settings(n),
 		};
 	}

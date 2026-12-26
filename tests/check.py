@@ -131,8 +131,11 @@ apps = [re.findall(r"^\t(\w+):", re.search(r"APPS = \{\n(.*?)\n\};", open(f"{bas
         for base, f in ((os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "root/usr/share/ucode/xray_mosdns/config.uc"),
                         (os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "htdocs/luci-static/resources/view/xray-mosdns/routing.js"))]
 check(apps[0] == apps[1] and len(apps[0]) == 9, f"app rules: routing.js and config.uc list the same protocols {apps}")
-check(x["outbounds"][0]["settings"]["vnext"][0]["address"] == "hk1.example.net", "node hostname must be passed to Xray unresolved")
-check(x["outbounds"][1]["settings"]["servers"][0]["password"] == 'p@ss"word', "password with a quote must survive")
+check(x["outbounds"][0]["settings"] == {"address": "hk1.example.net", "port": 443, "id": "11111111-2222-3333-4444-555555555555",
+                                         "encryption": "none", "flow": "xtls-rprx-vision"},
+      f"vless: flat settings (no vnext), node hostname passed to Xray unresolved {x['outbounds'][0]['settings']}")
+check(x["outbounds"][1]["settings"] == {"address": "198.51.100.20", "port": 8443, "password": 'p@ss"word'},
+      f"trojan: flat settings (no servers), password with a quote must survive {x['outbounds'][1]['settings']}")
 main = plugin(m, "main_sequence")["args"]["exec"]
 by_if = {e["if"]: e["exec"] for e in main if isinstance(e, dict) and "if" in e}
 check(by_if["rule_0"] == ["local_seq", "add_direct", "_return"], "chnroute: direct rule must resolve locally and mark the direct set")
@@ -259,6 +262,12 @@ check_mosdns_refs("balance", m)
 # the fixture is a pre-0.9.2 config: one global balancer + a primary/standby pair
 tags = [o["tag"] for o in x["outbounds"]]
 check(tags == ["a.node", "b.node", "c.node", "direct", "block"], f"balance: outbound tags {tags}")
+by_tag = {o["tag"]: o for o in x["outbounds"]}
+check(by_tag["a.node"]["settings"] == {"address": "198.51.100.1", "port": 443, "id": "11111111-2222-3333-4444-555555555555",
+                                       "security": "auto"},
+      f"vmess: flat settings (no vnext) {by_tag['a.node']['settings']}")
+check(by_tag["b.node"]["settings"] == {"address": "198.51.100.2", "port": 8388, "method": "aes-256-gcm", "password": "pw"},
+      f"shadowsocks: flat settings (no servers) {by_tag['b.node']['settings']}")
 bal = {b["tag"]: b for b in x["routing"]["balancers"]}
 check(bal["balance.group"] == {"tag": "balance.group", "selector": ["a.node", "b.node"], "strategy": {"type": "leastLoad"}, "fallbackTag": "c.node"}, "legacy balancer becomes a 'fastest' group of the enabled nodes")
 check(bal["failover.group"] == {"tag": "failover.group", "selector": ["a.node", "b.node"], "strategy": {"type": "leastLoad"}, "fallbackTag": "direct"}
